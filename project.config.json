@@ -66,6 +66,10 @@
       },
       {
         "type": "file",
+        "value": "TRADEMARKS.md"
+      },
+      {
+        "type": "file",
         "value": ".gitignore"
       },
       {
@@ -79,6 +83,10 @@
       {
         "type": "folder",
         "value": "node_modules"
+      },
+      {
+        "type": "glob",
+        "value": "**/.DS_Store"
       }
     ],
     "include": []

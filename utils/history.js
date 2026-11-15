@@ -86,7 +86,7 @@ var ENUM_FIELDS = {
   reduceMode: ['term', 'payment'],
   penaltyMode: ['percent', 'amount'],
   purpose: ['car', 'home'],
-  structure: ['equalPayment', 'balloon', 'interestOnly'],
+  structure: ['equalPayment', 'equalPrincipal', 'balloon', 'interestOnly'],
   feeStatus: ['unknown', 'none', 'known'],
   claimedRateMode: ['annual', 'monthly'],
   prepayKnown: ['yes', 'no'],
@@ -155,12 +155,19 @@ function numberText(value, min, max, digits) {
   return text === '-0' ? '0' : text
 }
 
-function hasSensitiveText(value) {
-  var text = String(value || '')
+function hasSensitivePattern(text) {
   return /1[3-9][0-9]{9}/.test(text) ||
     /[0-9]{17}[0-9Xx]/.test(text) ||
+    // 15 位身份证：前后不能紧挨数字或小数点，避免把金额、利率的小数位当成证件号。
+    /(^|[^0-9.])[1-9][0-9]{14}(?![0-9.Xx])/.test(text) ||
     /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(text) ||
-    /(姓名|身份证|手机号|联系电话|住址|地址|邮箱)\s*[:：]/.test(text)
+    /(姓名|身份证|手机号|联系电话|住址|地址|邮箱)(\s*[:：]|\s+\S)/.test(text)
+}
+
+// 自由文本先去掉数字之间的空格和连字符再匹配（138 0013 8000、138-0013-8000、110105 19491231 002X）。
+function hasSensitiveText(value) {
+  var text = String(value || '')
+  return hasSensitivePattern(text) || hasSensitivePattern(text.replace(/([0-9])[\s-]+(?=[0-9])/g, '$1'))
 }
 
 function safeText(value, maxLength) {
@@ -175,7 +182,8 @@ function safeText(value, maxLength) {
 
 function safeId(value) {
   var id = value === null || value === undefined ? '' : String(value)
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || hasSensitiveText(id)) return ''
+  // id 由程序生成，连字符是分段符，不做去分隔符拼接，避免旧记录 id 被误判后整份历史变成不兼容。
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || hasSensitivePattern(id)) return ''
   if (id === '__proto__' || id === 'constructor' || id === 'prototype') return ''
   return id
 }

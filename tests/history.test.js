@@ -196,4 +196,44 @@ assert.deepStrictEqual(history.remove('durable', failingStorage), durableItems)
 failingStorage.removeStorageSync = function () { throw new Error('storage full') }
 assert.deepStrictEqual(history.clear(failingStorage), durableItems)
 
+// B4 #100 自由文本里带分隔符的手机号、15/18 位身份证、不带冒号的住址也不能落盘；金额、利率数字不能被误伤。
+function textEntry(summary, title) {
+  return history.sanitizeEntry({
+    id: 'text-check',
+    createdAt: '2026-08-07T00:00:00.000Z',
+    loanType: 'car',
+    tool: 'quote',
+    title,
+    summary,
+    form: { principal: '200000', months: '36' }
+  })
+}
+;[
+  '客户 138 0013 8000',
+  '电话 138-0013-8000',
+  '电话 +86 138 0013 8000',
+  '身份证 110105491231002',
+  '证件 110105491231002 已核对',
+  '证件 110105 19491231 002X',
+  '证件 11010519491231002x',
+  '住址 西安市雁塔区',
+  '联系电话 029-8888 8888 手机13800138000'
+].forEach((text) => {
+  assert.strictEqual(textEntry(text).summary, '', text)
+  assert.strictEqual(textEntry('', text).title, '报价体检', text)
+})
+;[
+  '按已录入现金流，已录入成本合计 243000.00 元；按单利口径（月利率×12）反推约为宣传口径的 3.21 倍',
+  '费用尚未核对；已录入成本合计 1000000000000.00 元，仅代表当前下限，暂不适合横向比较',
+  '月供 6750 元，总利息 43000 元，36 期，复利年化 13.14%',
+  '月利率 0.123456789012345%，单利年化 7473.221822231115%',
+  '本金 999999999999.99 元，期数 600 期'
+].forEach((text) => {
+  assert.strictEqual(textEntry(text).summary, text, text)
+})
+// 程序生成的 id 不受新规则影响，旧记录照常可读。
+const generatedIdStorage = createMemoryStorage()
+history.save(Object.assign(entry('q1380013-80001', '2026-08-07T00:00:00.000Z'), { tool: 'quote' }), generatedIdStorage)
+assert.strictEqual(history.inspect(generatedIdStorage).error, '')
+
 console.log('history checks passed')

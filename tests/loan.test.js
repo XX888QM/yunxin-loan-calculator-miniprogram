@@ -842,4 +842,257 @@ assert.ok(!loan.formatMoney(1000000).includes(','))
   assert.strictEqual(belowOneCent.error, 'invalidPrepayPrincipal')
 })()
 
+// 十进制输入的 x.xx5 必须四舍五入进位（含 2 以上的金额），正负对称。
+assert.strictEqual(loan.round(10000.005, 2), 10000.01)
+assert.strictEqual(loan.round(-10000.005, 2), -10000.01)
+assert.strictEqual(loan.round(2.175, 2), 2.18)
+assert.strictEqual(loan.round(2.135, 2), 2.14)
+assert.strictEqual(loan.formatMoney(10000.005), '10000.01')
+assert.strictEqual(loan.calcEqualInstallment(10000.005, 0, 1).principal, 10000.01)
+for (let k = 0; k < 2000000; k += 7) {
+  const text = Math.floor(k / 100) + '.' + String(k % 100).padStart(2, '0') + '5'
+  assert.strictEqual(loan.round(Number(text), 2), (k + 1) / 100, text)
+  assert.strictEqual(loan.round(-Number(text), 2), -(k + 1) / 100, '-' + text)
+}
+
+// 0 息贷款按分舍入的标注月供：总还款只比本金少几分钱时视为 0 息，含费口径照常反推。
+;(function () {
+  const P = 120000, n = 36, pay = 3333.33, fee = 3000
+  const noFee = loan.calcActualRate(P, pay, n, 0, 0)
+  assert.strictEqual(noFee.valid, true)
+  assert.strictEqual(noFee.monthlyRate, 0)
+  const withFee = loan.calcActualRate(P, pay, n, 0, fee)
+  assert.strictEqual(withFee.valid, true)
+  let lo = 0, hi = 1
+  for (let i = 0; i < 200; i += 1) {
+    const mid = (lo + hi) / 2
+    if (pay * (1 - Math.pow(1 + mid, -n)) / mid > P - fee) lo = mid
+    else hi = mid
+  }
+  closeTo(withFee.feeAdjustedMonthlyRate, (lo + hi) / 2, 1e-9)
+  // 不传容差时求解器保持旧行为；超过每期 1 分的缺口仍是现金流不足。
+  assert.strictEqual(loan.solveMonthlyRateFromCashflows(P, Array(n).fill(pay)).error, 'insufficientCashflow')
+  const tolerated = loan.solveMonthlyRateFromCashflows(P, Array(n).fill(pay), { roundingToleranceCents: n })
+  assert.strictEqual(tolerated.valid, true)
+  assert.strictEqual(tolerated.zeroRate, true)
+  assert.strictEqual(tolerated.roundingShortfall, true)
+  assert.strictEqual(loan.calcActualRate(P, 3333.32, n, 0, 0).error, 'insufficientCashflow')
+  // 不传容差时，总还款比本金少不到半分也仍按旧版判为现金流不足。
+  ;[[1000, [999.996]], [1000, [333.333, 333.333, 333.333]], [100, [33.3333, 33.3333, 33.3333]]].forEach(([p, flows]) => {
+    assert.strictEqual(loan.solveMonthlyRateFromCashflows(p, flows).error, 'insufficientCashflow')
+  })
+})()
+
+// 负数、非数字、无穷大的现金流不能被静默夹成 0 后照常反推。
+;(function () {
+  ;[[600, -100, 600], [NaN, 'abc', 1200], [Infinity, 1200]].forEach((cashflows) => {
+    const solved = loan.solveMonthlyRateFromCashflows(1000, cashflows)
+    assert.strictEqual(solved.valid, false)
+    assert.strictEqual(solved.error, 'invalidCashflow')
+    const actualRate = loan.calcActualRate(1000, 0, 3, 0, 0, { cashflows })
+    assert.strictEqual(actualRate.valid, false)
+    assert.strictEqual(actualRate.error, 'invalidCashflow')
+  })
+  assert.strictEqual(loan.solveMonthlyRateFromCashflows(1200, ['600', '600']).valid, true)
+})()
+
+// 复利年化超过 10000% 基本是单位填错，不输出科学计数法式的离谱利率。
+;(function () {
+  const absurd = loan.calcActualRate(100, 1000000, 12, 0, 0)
+  assert.strictEqual(absurd.valid, false)
+  assert.strictEqual(absurd.error, 'rateTooHigh')
+  assert.strictEqual(loan.calcActualRate(10000, 1000, 12, 0, 9990).error, 'rateTooHigh')
+  const high = loan.calcActualRate(10000, 2000, 12, 0, 0)
+  assert.strictEqual(high.valid, true)
+  assert.ok(high.annualEffectiveRate < 100)
+})()
+
+// 月供预算反推：整张明细每一期（含末期分币补差）都不能超过预算。
+;(function () {
+  ;[[8000, 3.1, 360, 'equalInstallment'], [8000, 3.1, 600, 'equalInstallment'], [1000, 0, 600, 'equalInstallment'],
+    [5000, 4.9, 360, 'equalInstallment'], [3000, 3.1, 600, 'equalInstallment'], [8000, 0, 600, 'equalPrincipal'],
+    [5000, 4.9, 360, 'equalPrincipal'], [11816.5, 13.14, 36, 'equalInstallment']].forEach(([budget, rate, n, method]) => {
+    const res = loan.calcAffordableLoan(budget, rate, n, method)
+    const maxRow = Math.max(...res.schedule.map((row) => toCents(row.payment)))
+    assert.ok(maxRow <= toCents(budget), `${budget}/${rate}/${n}/${method} max ${maxRow}`)
+    const r = rate / 1200
+    const pv = method === 'equalPrincipal'
+      ? (r === 0 ? budget * n : budget / (1 / n + r))
+      : (r === 0 ? budget * n : budget * (1 - Math.pow(1 + r, -n)) / r)
+    closeTo(res.principal, pv, 10)
+  })
+  // 0 利率有精确解：可贷本金 = 预算（分）× 期数，浮点乘积偏小也不能丢 1 分。
+  ;[[1000.05, 12], [99.99, 3], [4.35, 100]].forEach(([budget, n]) => {
+    const exactCents = Math.round(budget * 100) * n
+    ;['equalInstallment', 'equalPrincipal'].forEach((method) => {
+      const res = loan.calcAffordableLoan(budget, 0, n, method)
+      assert.strictEqual(toCents(res.principal), exactCents, `${budget}/${n}/${method}`)
+      assert.ok(Math.max(...res.schedule.map((row) => toCents(row.payment))) <= Math.round(budget * 100))
+    })
+  })
+})()
+
+// 极高利率下 (1+r)^n 溢出不能让月供变 NaN、反推本金变成 100 元。
+;(function () {
+  const r = 3000 / 1200
+  closeTo(loan.calcEqualInstallment(100000, 3000, 600).monthlyPayment, 100000 * r / (1 - Math.pow(1 + r, -600)), 0.01)
+  const afford = loan.calcAffordableLoan(5000, 3000, 600)
+  closeTo(afford.principal, 5000 * (1 - Math.pow(1 + r, -600)) / r, 0.02)
+  assert.strictEqual(loan.isReliableEqualInstallmentSchedule(afford), false)
+})()
+
+// 分币合计超出安全整数范围时，等额本息计划不能再判为可靠。
+assert.strictEqual(loan.isReliableEqualInstallmentSchedule(loan.calcEqualInstallment(1e14, 4.9, 360)), false)
+assert.strictEqual(loan.isReliableEqualInstallmentSchedule(loan.calcEqualInstallment(1e10, 4.9, 360)), true)
+
+// 平息换算按累计目标分摊：小额长期时末期不为负，0 费率不会反推出正利率。
+;(function () {
+  const tiny = loan.calcFlatMonthly(100, 0, 600)
+  assert.ok(tiny.lastPayment >= 0)
+  closeTo(tiny.lastPayment, 100 / 600, 0.01)
+  assert.strictEqual(tiny.actualMonthlyRate, 0)
+  closeTo(loan.calcFlatMonthly(1000, 0.5, 600).lastPayment, (1000 + 1000 * 0.005 * 600) / 600, 0.01)
+  assert.strictEqual(loan.calcFlatMonthly(1, 0, 120).actualMonthlyRate, 0)
+})()
+
+// 降低月供后的新计划同样要做可靠性检查，不能用 1 分本金钳制的计划高估省息。
+;(function () {
+  const quick = loan.calcPrepayment(100000, 24, 600, 0, 99000, 'payment', 0, 0, 'equalInstallment', undefined, { strict: true })
+  assert.strictEqual(quick.valid, false)
+  assert.strictEqual(quick.error, 'unreliableSchedule')
+  const exact = loan.calcExactPrepayment({
+    remainingPrincipal: 100000, remainingMonths: 600, annualRate: 24, method: 'equalInstallment',
+    prepayPrincipal: 99000, reduceMode: 'payment', settlementInterest: 0
+  })
+  assert.strictEqual(exact.valid, false)
+  assert.strictEqual(exact.error, 'unreliableSchedule')
+  assert.strictEqual(loan.calcPrepayment(100000, 24, 600, 0, 99000, 'payment').valid, true)
+})()
+
+// 账单/按日模式：按分标注的自定义月供或每期本金留下的分币尾差由末期吸收。
+;(function () {
+  const principalRes = loan.calcExactPrepayment({
+    remainingPrincipal: 100000, remainingMonths: 7, annualRate: 0, method: 'equalPrincipal',
+    principalPayment: 14285.71, prepayPrincipal: 1000, reduceMode: 'payment', settlementInterest: 0
+  })
+  assert.strictEqual(principalRes.valid, true)
+  assert.strictEqual(principalRes.oldRemainingMonths, 7)
+  ;[50000, 100000, 123456.78, 300000].forEach((P) => {
+    ;[3.1, 4.2, 4.9, 6, 12].forEach((rate) => {
+      ;[12, 36, 60, 120, 360].forEach((n) => {
+        const r = rate / 1200
+        const pay = Math.round(P * r / (1 - Math.pow(1 + r, -n)) * 100) / 100
+        const res = loan.calcExactPrepayment({
+          remainingPrincipal: P, remainingMonths: n, annualRate: rate, method: 'equalInstallment',
+          monthlyPayment: pay, prepayPrincipal: 1000, reduceMode: 'term', settlementInterest: 0
+        })
+        assert.strictEqual(res.valid, true, `${P}/${rate}/${n} ${res.error}`)
+        assert.strictEqual(res.oldRemainingMonths, n)
+        const ep = loan.calcExactPrepayment({
+          remainingPrincipal: P, remainingMonths: n, annualRate: rate, method: 'equalPrincipal',
+          principalPayment: Math.round(P / n * 100) / 100, prepayPrincipal: 1000, reduceMode: 'payment', settlementInterest: 0
+        })
+        assert.strictEqual(ep.valid, true, `EP ${P}/${rate}/${n} ${ep.error}`)
+      })
+    })
+  })
+
+  // 提前还款额小于原计划末期分币补差时，缩短期限也不能误报月供不足。
+  ;[0.01, 0.5, 0.92].forEach((prepay) => {
+    ;[['equalInstallment', 360], ['equalPrincipal', 300]].forEach(([method, n]) => {
+      const res = loan.calcExactPrepayment({
+        remainingPrincipal: 1000000, remainingMonths: n, annualRate: 3.1, method,
+        prepayPrincipal: prepay, reduceMode: 'term', settlementInterest: 0
+      })
+      assert.strictEqual(res.valid, true, `${method} ${prepay} ${res.error}`)
+      const principalCents = res.schedule.reduce((sum, row) => sum + toCents(row.principal), 0)
+      assert.strictEqual(principalCents, 100000000 - toCents(prepay))
+      assert.strictEqual(toCents(res.schedule[res.schedule.length - 1].balance), 0)
+    })
+  })
+})()
+
+// 按日/账单模式：结算按全部余额结息到提前还款日；新旧计划首期都只保留本期剩余部分，同一期不重复计息。
+;(function () {
+  const r = 0.12 / 12
+  const accrued = Math.round(100000 * 0.12 * 15 / 365 * 100) / 100
+  const remainingRatio = 1 - accrued / (100000 * r)
+  const pay = 100000 * r / (1 - Math.pow(1 + r, -24))
+  const oldTotalInterest = { equalInstallment: pay * 24 - 100000, equalPrincipal: 100000 * r * 25 / 2 }
+  ;['term', 'payment'].forEach(function (reduceMode) {
+    ;['equalInstallment', 'equalPrincipal'].forEach(function (method) {
+      const res = loan.calcExactPrepayment({
+        remainingPrincipal: 100000, remainingMonths: 24, annualRate: 12, method,
+        prepayPrincipal: 20000, reduceMode,
+        lastSettledDate: '2026-01-01', prepayDate: '2026-01-16', dayCount: 'ACT_365F'
+      })
+      assert.strictEqual(res.valid, true)
+      closeTo(res.accruedInterest, accrued, 0.001)
+      closeTo(res.schedule[0].interest, 80000 * r * remainingRatio, 0.011)
+      assert.ok(res.accruedInterest + res.schedule[0].interest <= 100000 * r + 0.001)
+      closeTo(res.oldRemainingInterest, oldTotalInterest[method] - 100000 * r * (1 - remainingRatio), 0.1)
+      closeTo(res.interestSaved, res.oldRemainingInterest - res.newRemainingInterest, 0.001)
+      const principalCents = res.schedule.reduce((sum, row) => sum + toCents(row.principal), 0)
+      assert.strictEqual(principalCents, 8000000)
+      res.schedule.forEach((row) => assert.strictEqual(toCents(row.payment), toCents(row.principal) + toCents(row.interest)))
+    })
+  })
+  const statement = loan.calcExactPrepayment({
+    remainingPrincipal: 100000, remainingMonths: 24, annualRate: 12, method: 'equalInstallment',
+    prepayPrincipal: 20000, reduceMode: 'payment', settlementInterest: 321.23
+  })
+  closeTo(statement.schedule[0].interest, 80000 * r * (1 - 321.23 / 1000), 0.011)
+  closeTo(statement.newMonthlyPayment, 80000 * r / (1 - Math.pow(1 + r, -24)), 0.01)
+})()
+
+// 计息区间跨了多个还款周期（选错年份、逾期或跳期）不能按单期结息估算。
+;(function () {
+  const base = {
+    remainingPrincipal: 100000, remainingMonths: 24, annualRate: 12, method: 'equalInstallment',
+    prepayPrincipal: 20000, reduceMode: 'term'
+  }
+  const withDates = (lastSettledDate, prepayDate, dayCount) =>
+    loan.calcExactPrepayment(Object.assign({}, base, { lastSettledDate, prepayDate, dayCount }))
+  assert.strictEqual(withDates('2024-01-01', '2026-01-01', 'ACT_365F').error, 'accrualPeriodTooLong')
+  assert.strictEqual(withDates('2026-01-01', '2026-03-05', 'ACT_365F').error, 'accrualPeriodTooLong')
+  assert.strictEqual(withDates('2026-01-01', '2026-03-04', '30_360').error, 'accrualPeriodTooLong')
+  const grace = withDates('2026-01-01', '2026-03-04', 'ACT_365F')
+  assert.strictEqual(grace.valid, true)
+  assert.strictEqual(grace.accrualDays, 62)
+})()
+
+// 链式传入无效的融资结果时，落地价不能静默按全款计算。
+;(function () {
+  const failed = loan.calcComprehensiveFinancing({
+    principal: 150000, annualRate: 6, months: 36, purposeFunding: 145000, upfrontFee: 8000, upfrontFeePayment: 'deducted'
+  })
+  assert.strictEqual(failed.valid, false)
+  const landed = loan.calcCarLandedCost({ vehiclePrice: 200000, financing: failed })
+  assert.strictEqual(landed.valid, false)
+  assert.strictEqual(landed.error, failed.error)
+})()
+
+// 尾款只能配等额本息；指定等额本金或先息后本时不能静默改成尾款贷。
+;(function () {
+  ;['equalPrincipal', 'interestOnly'].forEach((method) => {
+    const res = loan.calcComprehensiveFinancing({ principal: 120000, annualRate: 6, months: 12, method, balloonAmount: 20000, purposeFunding: 120000 })
+    assert.strictEqual(res.valid, false)
+    assert.strictEqual(res.error, 'balloonMethodConflict')
+  })
+  const balloon = loan.calcComprehensiveFinancing({ principal: 120000, annualRate: 6, months: 12, method: 'equalInstallment', balloonAmount: 20000, purposeFunding: 120000 })
+  assert.strictEqual(balloon.valid, true)
+  assert.strictEqual(balloon.method, 'balloon')
+})()
+
+// 期数校验与实际使用同一解析口径（逗号按千分位去掉）。
+;(function () {
+  const ratePath = loan.calcRatePathSchedule({ principal: 120000, months: '3,6', annualRate: 6 })
+  assert.strictEqual(ratePath.valid, true)
+  assert.strictEqual(ratePath.months, 36)
+  assert.strictEqual(ratePath.schedule.length, 36)
+  const financing = loan.calcComprehensiveFinancing({ principal: 120000, annualRate: 6, months: '3,6', purposeFunding: 120000 })
+  assert.strictEqual(financing.valid, true)
+  assert.strictEqual(financing.cashflows.length, 36)
+})()
+
 console.log('loan calculator checks passed')
