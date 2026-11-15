@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 原生微信小程序（WXML/WXSS/JS），车贷/房贷计算器。零第三方依赖、零构建步骤。UI 文案和 git 提交信息用中文，conventional 前缀（feat:/fix:/docs:/chore:）。
 
+版本号每次只升最后一位（如 1.3.0 → 1.3.1），不要一次跳 0.1；`package.json` 的 `version` 和 `app.js` 的 `globalData.version` 同步改。
+
 ## 常用命令
 
 ```bash
