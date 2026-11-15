@@ -7,7 +7,9 @@
     "navigationBarTitleText": "云鑫真实贷款计算器",
     "navigationBarBackgroundColor": "#0b1f44",
     "navigationBarTextStyle": "white",
-    "backgroundColor": "#eef2f7"
+    "backgroundColor": "#ffffff",
+    "backgroundColorTop": "#031132",
+    "backgroundColorBottom": "#ffffff"
   },
   "style": "v2",
   "lazyCodeLoading": "requiredComponents",

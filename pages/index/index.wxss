@@ -1,25 +1,7 @@
 /* 云鑫计算器 · 清爽金融工具风
    原则：信任感、数字优先、触控友好；不改类名体系，兼容现有 WXML */
 
-.page {
-  min-height: 100vh;
-  padding: 20rpx 24rpx 72rpx;
-  background:
-    radial-gradient(120% 60% at 0% 0%, rgba(26, 92, 255, 0.10) 0%, transparent 55%),
-    radial-gradient(90% 50% at 100% 0%, rgba(15, 159, 138, 0.08) 0%, transparent 50%),
-    #eef2f7;
-  color: #0b1220;
-}
-
-/* —— 顶栏品牌 —— */
-.hero {
-  margin-bottom: 18rpx;
-  padding: 22rpx 22rpx 20rpx;
-  border-radius: 24rpx;
-  background: linear-gradient(145deg, #0b1f44 0%, #12356f 55%, #0f766e 140%);
-  box-shadow: 0 18rpx 40rpx rgba(11, 31, 68, 0.22);
-}
-
+/* —— 顶栏品牌（头部底色见 .tools-screen .hero） —— */
 .masthead {
   display: flex;
   align-items: center;
@@ -113,12 +95,6 @@
   border-radius: 0;
 }
 
-.switch-card::before,
-.panel::before,
-.schedule::before {
-  display: none;
-}
-
 .section-label {
   display: block;
   margin-bottom: 12rpx;
@@ -138,7 +114,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12rpx;
   margin: 16rpx 0 0;
-  animation: none;
 }
 
 .tool {
@@ -187,7 +162,8 @@
 
 .sample-btn {
   flex: 0 0 auto;
-  padding: 12rpx 20rpx;
+  min-height: 72rpx;
+  padding: 0 24rpx;
   border-radius: 999rpx;
   background: #ffffff;
   color: #1a5cff;
@@ -262,7 +238,10 @@
 }
 
 .quick-row text {
-  padding: 12rpx 18rpx;
+  display: inline-flex;
+  align-items: center;
+  min-height: 72rpx;
+  padding: 0 22rpx;
   border: 1rpx solid rgba(15, 23, 42, 0.06);
   border-radius: 999rpx;
   background: #ffffff;
@@ -270,6 +249,12 @@
   font-size: 23rpx;
   font-weight: 750;
   box-shadow: 0 2rpx 8rpx rgba(15, 23, 42, 0.03);
+}
+
+.quick-row text.active {
+  border-color: #1a5cff;
+  background: #e8efff;
+  color: #1a5cff;
 }
 
 .segmented {
@@ -294,7 +279,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 60rpx;
+  min-height: 72rpx;
   border-radius: 12rpx;
   color: #64748b;
   font-size: 23rpx;
@@ -385,26 +370,16 @@
 
 .result-actions {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
   margin-top: 14rpx;
 }
 
-.result-copy-btn {
-  margin: 0;
-  padding: 0 28rpx;
-  height: 60rpx;
-  line-height: 60rpx;
-  border: 0;
-  border-radius: 999rpx;
-  background: #1a5cff;
-  color: #ffffff;
+/* 工具页按万输入时，结果仍按元显示，这里统一标明单位。 */
+.result-unit-note {
+  color: #64748b;
   font-size: 24rpx;
-  font-weight: 800;
-  box-shadow: 0 10rpx 22rpx rgba(26, 92, 255, 0.22);
-}
-
-.result-copy-btn::after {
-  border: 0;
+  font-weight: 700;
 }
 
 .result-grid {
@@ -462,11 +437,6 @@
   letter-spacing: 0.5rpx;
 }
 
-.metric text.negative,
-.metric.main text.negative {
-  color: #c2410c;
-}
-
 .metric.main text.negative {
   color: #ffd7c2;
 }
@@ -495,7 +465,6 @@
   flex: 1 1 auto;
   min-width: 0;
   justify-content: flex-end;
-  gap: 8rpx;
   flex-wrap: nowrap;
 }
 
@@ -504,12 +473,20 @@
   width: auto;
 }
 
+.schedule-meta .schedule-count {
+  margin-left: 8rpx;
+}
+
+.schedule-meta .schedule-action {
+  margin-left: 8rpx !important;
+}
+
 .schedule-pill,
 .schedule-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 48rpx;
+  height: 72rpx;
   padding: 0 16rpx;
   border-radius: 999rpx;
   white-space: nowrap;
@@ -521,7 +498,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 48rpx;
+  height: 72rpx;
   margin: 0;
   padding: 0;
   border: 0;
@@ -529,7 +506,7 @@
   white-space: nowrap;
   font-size: 21rpx;
   font-weight: 800;
-  line-height: 48rpx;
+  line-height: 72rpx;
 }
 
 .schedule-pill {
@@ -554,10 +531,6 @@
   color: #ffffff;
 }
 
-.schedule-action::after {
-  border: 0;
-}
-
 .schedule-truncate-note {
   display: block;
   margin: 0 0 12rpx;
@@ -568,31 +541,45 @@
 }
 
 .table-scroll {
+  box-sizing: border-box;
   width: 100%;
   border-radius: 14rpx;
   background: #f7f9fc;
   padding: 8rpx 12rpx;
 }
 
+/* 表格布局：各列按自身内容定宽、各行天然对齐，百万级余额不会把每一列都撑到一样宽；
+   内容超过手机宽度时表格自动加宽，可横向滑动看全，不截断数字。 */
 .table-inner {
-  min-width: 100%;
+  display: table;
   width: 100%;
+  border-collapse: collapse;
 }
 
 .table-head,
 .table-row {
-  display: grid;
-  /* 月份窄一点，金额列均分，避免余额被裁切 */
-  grid-template-columns: 108rpx 1fr 1fr 1fr 1fr;
-  gap: 8rpx;
-  align-items: center;
-  min-height: 64rpx;
+  display: table-row;
   border-bottom: 1rpx solid rgba(15, 23, 42, 0.05);
+}
+
+.table-cell {
+  display: table-cell;
+  height: 64rpx;
+  /* 列间最小间距：放不下要横向滑动时，相邻金额也不会贴在一起。 */
+  padding-left: 12rpx;
+  vertical-align: middle;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-cell.first {
+  width: 106rpx;
+  padding-left: 0;
 }
 
 .table-head .table-cell {
   color: #1a5cff;
-  font-size: 21rpx;
+  font-size: 22rpx;
   font-weight: 800;
 }
 
@@ -600,15 +587,6 @@
   color: #334155;
   font-size: 22rpx;
   font-weight: 650;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 金额列允许略缩小字号完整显示，优先看全数 */
-.table-row .table-cell.amount {
-  font-size: 21rpx;
 }
 
 .table-cell.amount {
@@ -639,15 +617,6 @@
 .schedule-action:active {
   transform: scale(0.98);
   opacity: 0.96;
-}
-
-/* 兼容旧类名（已无顶部复制按钮） */
-.copy-btn {
-  display: none;
-}
-
-.copy-btn::after {
-  border: 0;
 }
 
 /* —— 报价体检：第 2 稿视觉体系 —— */
@@ -695,6 +664,29 @@
 .result-copy-btn::after,
 .schedule-action::after {
   border: 0;
+}
+
+/* style v2 基础库默认 wx-button:not([size=mini]){width:184px;margin-left:auto;margin-right:auto}，
+   优先级 (0,1,1) 高于单个类名，这里用 !important 压回设计宽度和对齐。 */
+.home-history-btn,
+.result-copy-btn,
+.tools-hero-btn,
+.quote-compare-remove {
+  width: auto !important;
+}
+
+.home-history-btn,
+.result-copy-btn,
+.tools-hero-btn,
+.schedule-action {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+
+.primary-action,
+.secondary-action,
+.quote-home-action {
+  width: 100% !important;
 }
 
 /* —— 首页入口 —— */
@@ -836,8 +828,11 @@
 
 .home-asset-row {
   display: flex;
-  gap: 18rpx;
   margin-top: 38rpx;
+}
+
+.home-asset-card + .home-asset-card {
+  margin-left: 18rpx;
 }
 
 .home-asset-card {
@@ -918,7 +913,6 @@
 }
 
 .primary-action {
-  width: 100%;
   background: linear-gradient(135deg, #1564f5 0%, #1552e8 100%) !important;
   color: #ffffff !important;
   box-shadow: 0 14rpx 28rpx rgba(21, 83, 232, 0.24);
@@ -929,7 +923,6 @@
 }
 
 .secondary-action {
-  width: 100%;
   margin-top: 16rpx !important;
   border: 1rpx solid #dbe4f2 !important;
   background: #ffffff !important;
@@ -1078,7 +1071,7 @@
   justify-content: center;
   box-sizing: border-box;
   width: auto !important;
-  min-height: 58rpx;
+  min-height: 72rpx;
   margin: 0 !important;
   padding: 0 24rpx !important;
   border: 1rpx solid #d9e5fb !important;
@@ -1174,9 +1167,6 @@
 
 .purpose-card-title {
   display: block;
-}
-
-.purpose-card-title {
   margin-top: 14rpx;
   color: #0b2050;
   font-size: 34rpx;
@@ -1228,8 +1218,7 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: calc(100vw - 76rpx) !important;
-  min-width: calc(100vw - 76rpx);
+  width: 100% !important;
   min-height: 130rpx;
   padding: 0 32rpx !important;
   border-radius: 24rpx;
@@ -1241,8 +1230,7 @@
   align-items: center;
   justify-content: flex-start;
   box-sizing: border-box;
-  width: calc(100vw - 76rpx);
-  min-width: calc(100vw - 76rpx);
+  width: 100% !important;
   min-height: 112rpx;
   margin-top: 20rpx !important;
   padding: 0 10rpx !important;
@@ -1552,8 +1540,17 @@
 
 .quote-result-label,
 .quote-result-value,
+.quote-result-simple,
 .quote-result-summary {
   display: block;
+}
+
+.quote-result-simple {
+  margin-top: 12rpx;
+  color: rgba(231, 241, 255, 0.92);
+  font-size: 25rpx;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .quote-result-label {
@@ -1593,10 +1590,6 @@
   border: 1rpx solid #e2e8f2;
   border-radius: 20rpx;
   background: #fbfcff;
-}
-
-.quote-metric.full {
-  grid-column: 1 / -1;
 }
 
 .quote-metric text {
@@ -1654,13 +1647,6 @@
   background: #08a39e;
 }
 
-.quote-report-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10rpx;
-  margin-top: 30rpx;
-}
-
 .outline-action.report,
 .primary-action.report {
   min-height: 88rpx;
@@ -1669,15 +1655,24 @@
 }
 
 .quote-compare-add {
-  width: 100%;
-  min-height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100% !important;
+  min-height: 100rpx;
   margin-top: 16rpx !important;
+  padding: 0 24rpx !important;
   border: 1rpx solid #b8cbf7 !important;
   border-radius: 16rpx;
   background: #f5f8ff !important;
   color: #1b57cc !important;
   font-size: 24rpx;
   font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .quote-compare-add.is-disabled {
@@ -1827,7 +1822,7 @@
   flex: 1 1 0;
   width: 0;
   min-width: 0;
-  min-height: 64rpx;
+  min-height: 72rpx;
 }
 
 .history-heading-actions .history-clear {
@@ -1836,7 +1831,10 @@
 
 .history-top-actions {
   width: 100%;
-  gap: 10rpx;
+}
+
+.history-top-actions .quote-tools-btn + .quote-tools-btn {
+  margin-left: 10rpx;
 }
 
 .history-top-actions .quote-tools-btn {
@@ -1880,7 +1878,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 64rpx;
+  min-height: 72rpx;
   margin: 0 !important;
   padding: 0 16rpx !important;
   border: 1rpx solid #dce7f9 !important;
@@ -1924,8 +1922,11 @@
 }
 
 .history-item-actions {
-  gap: 12rpx;
   margin-top: 18rpx;
+}
+
+.history-item-actions .history-delete {
+  margin-left: 12rpx !important;
 }
 
 .history-restore {
@@ -2106,7 +2107,10 @@
   display: flex;
   justify-content: flex-end;
   flex: 0 0 auto;
-  gap: 10rpx;
+}
+
+.tools-hero-btn + .tools-hero-btn {
+  margin-left: 10rpx !important;
 }
 
 .tools-hero-btn {
@@ -2145,10 +2149,18 @@
   justify-content: center;
 }
 
+/* 写在共享按钮重置块之后、比它更具体，蓝底白字和左右内边距才不会被重置成透明。 */
 .tools-screen .result-copy-btn {
   height: 88rpx;
   min-height: 88rpx;
+  padding: 0 28rpx;
+  border-radius: 999rpx;
+  background: #1a5cff;
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 800;
   line-height: 88rpx;
+  box-shadow: 0 10rpx 22rpx rgba(26, 92, 255, 0.22);
 }
 
 @keyframes quote-enter {
@@ -2232,6 +2244,7 @@
   overflow: hidden;
 }
 
+.quote-segmented.four .quote-segment-button,
 .quote-segmented.three .quote-segment-button,
 .quote-segmented.two .quote-segment-button {
   min-width: 0;
@@ -2241,14 +2254,6 @@
   line-height: 1.28;
   overflow-wrap: anywhere;
   word-break: break-word;
-}
-
-.quote-inline-choice {
-  gap: 12rpx;
-}
-
-.quote-inline-button + .quote-inline-button {
-  margin-left: 0;
 }
 
 .quote-inline-button {
@@ -2286,7 +2291,11 @@
   display: flex;
   align-items: stretch;
   width: 100%;
-  gap: 12rpx;
+}
+
+/* 并排按钮用相邻外边距留间距，不只靠 flex gap（iOS 14.5 以下的 WebView 不支持）。 */
+.quote-report-secondary-row .report + .report {
+  margin-left: 12rpx;
 }
 
 .quote-report-secondary-row .report {
@@ -2315,20 +2324,6 @@
   line-height: 1.3;
 }
 
-.quote-compare-add {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 100% !important;
-  min-height: 100rpx;
-  padding: 0 24rpx !important;
-  line-height: 1.35;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 .quote-result-navigation {
   flex-wrap: wrap;
   gap: 12rpx;
@@ -2343,7 +2338,6 @@
 }
 
 .quote-home-action {
-  width: 100%;
   background: transparent !important;
   color: #235fbf !important;
 }
@@ -2367,33 +2361,4 @@
 
 .history-item-date {
   white-space: nowrap;
-}
-
-/* 常见金额在手机宽度内完整展示，避免用户必须横向拖动才能看全。 */
-.table-scroll {
-  box-sizing: border-box;
-  overflow: hidden;
-}
-
-.table-inner {
-  width: 100%;
-  min-width: 100%;
-}
-
-.table-head,
-.table-row {
-  grid-template-columns: 106rpx repeat(4, minmax(0, 1fr));
-  gap: 6rpx;
-}
-
-.table-cell {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: clip;
-  white-space: nowrap;
-  font-size: 19rpx;
-}
-
-.table-row .table-cell.amount {
-  font-size: 19rpx;
 }

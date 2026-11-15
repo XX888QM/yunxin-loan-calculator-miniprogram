@@ -50,18 +50,6 @@
       },
       {
         "type": "file",
-        "value": "pages/index/CLAUDE.local.md"
-      },
-      {
-        "type": "file",
-        "value": "tests/CLAUDE.local.md"
-      },
-      {
-        "type": "file",
-        "value": "utils/CLAUDE.local.md"
-      },
-      {
-        "type": "file",
         "value": "AGENTS.md"
       },
       {
@@ -86,6 +74,10 @@
       },
       {
         "type": "file",
+        "value": "TRADEMARKS.md"
+      },
+      {
+        "type": "file",
         "value": ".gitignore"
       },
       {
@@ -103,6 +95,18 @@
       {
         "type": "folder",
         "value": "node_modules"
+      },
+      {
+        "type": "folder",
+        "value": ".claude"
+      },
+      {
+        "type": "glob",
+        "value": "**/.DS_Store"
+      },
+      {
+        "type": "glob",
+        "value": "**/CLAUDE.local.md"
       }
     ],
     "include": []

@@ -35,12 +35,21 @@ function pdfText(value) {
   return '<' + hex + '>'
 }
 
-function cjkLine(size, x, y, text) {
-  return 'BT /F1 ' + size + ' Tf ' + x + ' ' + y + ' Td ' + pdfText(text) + ' Tj ET\n'
-}
+// 代理对（emoji、扩展区汉字）在 UniGB-UCS2-H 里没有映射，整体换成 '?'。
+var SURROGATE_PATTERN = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g
 
-function asciiLine(size, x, y, text) {
-  return 'BT /F2 ' + size + ' Tf ' + x + ' ' + y + ' Td (' + escapePdfText(text) + ') Tj ET\n'
+// 一行文字拆成 ASCII 段和非 ASCII 段：ASCII（金额、百分号、页码、英文）用 Helvetica（F2），
+// 其余用 STSong-Light（F1）。同一个 BT 里切换字体，前进宽度由阅读器按各自字体度量计算，不用手算 x。
+function textLine(size, x, y, text) {
+  var source = String(text === undefined || text === null ? '' : text).replace(SURROGATE_PATTERN, '?')
+  var runs = source.match(/[\x20-\x7E]+|[^\x20-\x7E]+/g) || ['']
+  var ops = ''
+  for (var i = 0; i < runs.length; i += 1) {
+    var ascii = /^[\x20-\x7E]*$/.test(runs[i])
+    ops += (i ? ' ' : '') + '/F' + (ascii ? '2 ' : '1 ') + size + ' Tf ' + (i ? '' : x + ' ' + y + ' Td ') +
+      (ascii ? '(' + escapePdfText(runs[i]) + ')' : pdfText(runs[i])) + ' Tj'
+  }
+  return 'BT ' + ops + ' ET\n'
 }
 
 function compactAmount(value) {
@@ -48,11 +57,11 @@ function compactAmount(value) {
 }
 
 function row(y, values) {
-  return asciiLine(9, 40, y, values[0]) +
-    asciiLine(9, 122, y, compactAmount(values[1])) +
-    asciiLine(9, 222, y, compactAmount(values[2])) +
-    asciiLine(9, 322, y, compactAmount(values[3])) +
-    asciiLine(9, 422, y, compactAmount(values[4]))
+  return textLine(9, 40, y, values[0]) +
+    textLine(9, 122, y, compactAmount(values[1])) +
+    textLine(9, 222, y, compactAmount(values[2])) +
+    textLine(9, 322, y, compactAmount(values[3])) +
+    textLine(9, 422, y, compactAmount(values[4]))
 }
 
 function loanTypeLabel(value) {
@@ -65,34 +74,42 @@ function toolLabel(value) {
   var labels = {
     payment: '算月供',
     combo: '组合贷',
-    budget: '能贷多少',
+    budget: '反推本金',
     balloon: '尾款贷',
-    prepay: '提前还款'
+    prepay: '提前还款',
+    lpr: 'LPR情景'
   }
   return labels[value] || value || '-'
 }
 
-function pageContent(options, rows, pageIndex, pageCount) {
+function pageContent(options, rows, pageIndex, pageCount, summary) {
   var content = ''
-  content += cjkLine(16, 40, 800, '云鑫真实贷款计算器')
-  content += cjkLine(10, 40, 780, '还款明细')
-  content += cjkLine(9, 40, 760, '贷款类型：' + loanTypeLabel(options.loanType))
-  content += cjkLine(9, 140, 760, '工具：' + toolLabel(options.tool))
-  content += cjkLine(9, 250, 760, '合计：')
-  content += asciiLine(9, 280, 760, options.total || rows.length)
-  content += cjkLine(9, 306, 760, '期')
-  content += cjkLine(9, 40, 744, '首期：')
-  content += asciiLine(9, 68, 744, options.startMonth || '-')
-  content += cjkLine(9, 140, 744, '页码：')
-  content += asciiLine(9, 168, 744, (pageIndex + 1) + '/' + pageCount)
-  content += cjkLine(9, 40, 716, '月份')
-  content += cjkLine(9, 122, 716, '还款')
-  content += cjkLine(9, 222, 716, '本金')
-  content += cjkLine(9, 322, 716, '利息')
-  content += cjkLine(9, 422, 716, '余额')
-  content += '0.82 w 40 706 m 540 706 l S\n'
+  content += textLine(16, 40, 800, '云鑫真实贷款计算器')
+  content += textLine(10, 40, 780, '还款明细')
+  content += textLine(9, 40, 760, '贷款类型：' + loanTypeLabel(options.loanType))
+  content += textLine(9, 140, 760, '工具：' + (safeReportText(options.toolLabel, 20) || toolLabel(options.tool)))
+  content += textLine(9, 250, 760, '合计：')
+  content += textLine(9, 280, 760, options.total || rows.length)
+  content += textLine(9, 306, 760, '期')
+  content += textLine(9, 40, 744, '首期：')
+  content += textLine(9, 68, 744, options.startMonth || '-')
+  content += textLine(9, 140, 744, '页码：')
+  content += textLine(9, 168, 744, (pageIndex + 1) + '/' + pageCount)
+  // 首页先印测算摘要（本金、利率、总利息等），表格整体下移。
+  var lines = summary || []
+  for (var s = 0; s < lines.length; s += 1) {
+    content += textLine(9, 40, 724 - s * SUMMARY_LINE_HEIGHT, lines[s])
+  }
+  var offset = lines.length * SUMMARY_LINE_HEIGHT
+  // 没设首期年月时第一列是期序号 1、2、3，表头跟着写“期数”。
+  content += textLine(9, 40, 716 - offset, options.startMonth ? '月份' : '期数')
+  content += textLine(9, 122, 716 - offset, '还款')
+  content += textLine(9, 222, 716 - offset, '本金')
+  content += textLine(9, 322, 716 - offset, '利息')
+  content += textLine(9, 422, 716 - offset, '余额')
+  content += '0.82 w 40 ' + (706 - offset) + ' m 540 ' + (706 - offset) + ' l S\n'
 
-  var y = 688
+  var y = 688 - offset
   for (var i = 0; i < rows.length; i += 1) {
     content += row(y, [
       rows[i].label,
@@ -104,7 +121,7 @@ function pageContent(options, rows, pageIndex, pageCount) {
     y -= 18
   }
 
-  content += cjkLine(8, 40, 36, '本文件由小程序本地生成，测算结果仅供参考。')
+  content += textLine(8, 40, 36, '本文件由小程序本地生成，测算结果仅供参考。')
   return content
 }
 
@@ -152,16 +169,30 @@ function createPdfDocument(pageContents) {
   return toArrayBuffer(pdf)
 }
 
+var SUMMARY_LINE_HEIGHT = 14
+
+function summaryLines(value) {
+  var source = Array.isArray(value) ? value : String(value === undefined || value === null ? '' : value).split('\n')
+  var lines = []
+  for (var i = 0; i < source.length && lines.length < 16; i += 1) {
+    lines = lines.concat(wrapReportText(source[i], 54))
+  }
+  return lines.slice(0, 16)
+}
+
 function createSchedulePdf(options) {
   options = options || {}
   var rows = options.rows || []
   var rowsPerPage = 34
-  var pageCount = Math.max(1, Math.ceil(rows.length / rowsPerPage))
+  var summary = summaryLines(options.summary)
+  var firstPageRows = rowsPerPage - Math.ceil(summary.length * SUMMARY_LINE_HEIGHT / 18)
+  var pageCount = 1 + Math.ceil(Math.max(0, rows.length - firstPageRows) / rowsPerPage)
   var pages = []
 
   for (var p = 0; p < pageCount; p += 1) {
-    var pageRows = rows.slice(p * rowsPerPage, (p + 1) * rowsPerPage)
-    pages.push(pageContent(options, pageRows, p, pageCount))
+    var start = p === 0 ? 0 : firstPageRows + (p - 1) * rowsPerPage
+    var pageRows = rows.slice(start, p === 0 ? firstPageRows : start + rowsPerPage)
+    pages.push(pageContent(options, pageRows, p, pageCount, p === 0 ? summary : []))
   }
 
   return createPdfDocument(pages)
@@ -172,11 +203,43 @@ function safeReportText(value, maxLength) {
   return String(value)
     .replace(/\r\n?/g, '\n')
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(SURROGATE_PATTERN, '?')
     .trim()
     .slice(0, maxLength)
 }
 
-function wrapReportText(value, maxChars) {
+// 换行宽度按“全角字 = 1、ASCII = 0.5”估算；切点落在数字/百分比/英文中间时退回到这一段开头。
+var NO_BREAK_PATTERN = /[0-9A-Za-z.,%+\-\/≥≤]/
+
+function charWidth(char) {
+  return char >= ' ' && char <= '~' ? 0.5 : 1
+}
+
+function wrapSourceLine(source, maxWidth, lines) {
+  while (source) {
+    var width = 0
+    var cut = 0
+    while (cut < source.length && width + charWidth(source.charAt(cut)) <= maxWidth) {
+      width += charWidth(source.charAt(cut))
+      cut += 1
+    }
+    if (cut >= source.length) {
+      lines.push(source)
+      return
+    }
+    var start = cut
+    if (NO_BREAK_PATTERN.test(source.charAt(cut)) && NO_BREAK_PATTERN.test(source.charAt(cut - 1))) {
+      while (start > 0 && NO_BREAK_PATTERN.test(source.charAt(start - 1))) start -= 1
+    }
+    // 整段比一行还长时只能硬切。
+    if (start > 0) cut = start
+    if (cut === 0) cut = 1
+    lines.push(source.slice(0, cut).replace(/\s+$/, ''))
+    source = source.slice(cut).replace(/^\s+/, '')
+  }
+}
+
+function wrapReportText(value, maxWidth) {
   var text = safeReportText(value, 480)
   if (!text) return []
   var sourceLines = text.split('\n')
@@ -184,12 +247,7 @@ function wrapReportText(value, maxChars) {
 
   for (var i = 0; i < sourceLines.length; i += 1) {
     var source = sourceLines[i].trim()
-    if (!source) continue
-    while (source.length > maxChars) {
-      lines.push(source.slice(0, maxChars))
-      source = source.slice(maxChars)
-    }
-    if (source) lines.push(source)
+    if (source) wrapSourceLine(source, maxWidth, lines)
   }
   return lines
 }
@@ -242,7 +300,8 @@ function addReportSection(lines, title, values) {
   for (var i = 0; i < values.length; i += 1) {
     var wrapped = wrapReportText(values[i], 42)
     for (var j = 0; j < wrapped.length; j += 1) {
-      lines.push({ type: 'body', text: (j === 0 ? '• ' : '  ') + wrapped[j] })
+      // '●'（U+25CF）在 UniGB-UCS2-H 有映射；续行用全角空格占同样宽度，文字左对齐。
+      lines.push({ type: 'body', text: (j === 0 ? '● ' : '\u3000 ') + wrapped[j] })
     }
   }
 }
@@ -251,6 +310,8 @@ function buildReportLines(report) {
   report = report || {}
   var lines = []
   addReportSection(lines, '关键结论', reportTextList(report.conclusion || report.summary, 4))
+  var inputs = reportTextList(report.inputs, 30)
+  if (inputs.length) addReportSection(lines, '输入参数', inputs)
   addReportSection(lines, '成本', reportCostList(report.costs || report.amounts))
   addReportSection(lines, '核对项', reportTextList(report.checks, 60))
   addReportSection(lines, '假设说明', reportTextList(report.assumptions || report.assumption, 20))
@@ -260,19 +321,19 @@ function buildReportLines(report) {
 function quoteReportPageContent(title, lines, pageIndex, pageCount) {
   var content = ''
   var pageTitle = title + (pageIndex > 0 ? '（续）' : '')
-  content += cjkLine(16, 40, 800, pageTitle)
-  content += cjkLine(8, 40, 782, '本地测算报告')
-  content += cjkLine(8, 450, 782, '页码：' + (pageIndex + 1) + '/' + pageCount)
+  content += textLine(16, 40, 800, pageTitle)
+  content += textLine(8, 40, 782, '本地测算报告')
+  content += textLine(8, 450, 782, '页码：' + (pageIndex + 1) + '/' + pageCount)
 
   var y = 758
   for (var i = 0; i < lines.length; i += 1) {
     var line = lines[i]
     var isSection = line.type === 'section'
-    content += cjkLine(isSection ? 10 : 9, isSection ? 40 : 54, y, line.text)
+    content += textLine(isSection ? 10 : 9, isSection ? 40 : 54, y, line.text)
     y -= isSection ? 22 : 18
   }
 
-  content += cjkLine(8, 40, 36, '本报告由小程序本地生成，测算结果仅供参考。')
+  content += textLine(8, 40, 36, '本报告由小程序本地生成，测算结果仅供参考。')
   return content
 }
 

@@ -1,7 +1,7 @@
 <view class="page quote-page">
   <!-- 首页：报价体检入口 -->
   <view wx:if="{{screenMode == 'home'}}" class="home-screen">
-    <view class="home-hero">
+    <view class="home-hero screen-hero" style="{{headerStyle}}">
       <view class="home-topbar">
         <view class="home-brand">
           <view class="home-brand-mark">
@@ -37,7 +37,7 @@
         <text class="home-note-title">不只算月供</text>
         <text class="home-note-text">把前置费用、每期费用和尾款一起放进来，避免只看表面利率。</text>
       </view>
-      <button class="primary-action home-start" bindtap="startQuickCalc">开始报价体检</button>
+      <button class="primary-action home-start" bindtap="startQuickCalc">{{quoteForm.purpose && (quoteStep == 2 || quoteStep == 3) ? '继续未完成的报价' : '开始报价体检'}}</button>
       <button class="secondary-action" bindtap="openTools">直接使用全部工具</button>
       <view class="privacy-note">
         <image class="privacy-logo" src="/assets/quote-shield.png" mode="aspectFit" />
@@ -51,7 +51,7 @@
   </view>
 
   <view wx:elif="{{screenMode == 'quote'}}" class="quote-screen">
-    <view class="quote-hero">
+    <view class="quote-hero screen-hero" style="{{headerStyle}}">
       <view class="quote-topbar">
         <view class="quote-brand">
           <view class="quote-brand-mark">
@@ -84,12 +84,12 @@
           <text>{{quoteError}}</text>
         </view>
         <view class="purpose-card-grid">
-          <button class="purpose-card purpose-card-car {{quoteSelectedPurpose == 'car' ? 'is-selected' : ''}}" data-purpose="car" bindtap="setQuotePurpose">
+          <button class="purpose-card purpose-card-car {{quoteSelectedPurpose == 'car' ? 'is-selected' : ''}}" data-purpose="car" bindtap="setQuotePurpose" aria-selected="{{quoteSelectedPurpose == 'car'}}">
             <image class="purpose-image" src="/assets/quote-car.png" mode="aspectFit" />
             <text class="purpose-card-title">买车</text>
             <image class="purpose-check" wx:if="{{quoteSelectedPurpose == 'car'}}" src="/assets/quote-selected-check.png" mode="aspectFit" />
           </button>
-          <button class="purpose-card purpose-card-home {{quoteSelectedPurpose == 'home' ? 'is-selected' : ''}}" data-purpose="home" bindtap="setQuotePurpose">
+          <button class="purpose-card purpose-card-home {{quoteSelectedPurpose == 'home' ? 'is-selected' : ''}}" data-purpose="home" bindtap="setQuotePurpose" aria-selected="{{quoteSelectedPurpose == 'home'}}">
             <image class="purpose-image" src="/assets/quote-home.png" mode="aspectFit" />
             <text class="purpose-card-title">买房</text>
             <image class="purpose-check" wx:if="{{quoteSelectedPurpose == 'home'}}" src="/assets/quote-selected-check.png" mode="aspectFit" />
@@ -120,7 +120,7 @@
 
       <view wx:elif="{{quoteStep == 2}}" class="quote-step">
         <text class="quote-heading">填写贷款金额</text>
-        <text class="quote-lead">填写合同贷款本金：不是车价、首付，也不是扣费后到账金额；代扣服务费在下一步填写。</text>
+        <text class="quote-lead">填写合同贷款本金：不是车价、首付，也不是扣费后到账金额；代扣或计入本金的服务费在下一步填写。</text>
         <view class="quote-inline-error" wx:if="{{quoteError && quoteErrorStep == quoteStep}}">
           <text>{{quoteError}}</text>
         </view>
@@ -158,18 +158,20 @@
         </view>
         <view class="quote-form-card">
           <text class="quote-section-title">还款结构</text>
-          <view class="quote-segmented three">
-            <button class="quote-segment-button {{quoteForm.structure == 'equalPayment' ? 'is-selected' : ''}}" data-structure="equalPayment" bindtap="setQuoteStructure">等额月供</button>
-            <button class="quote-segment-button {{quoteForm.structure == 'balloon' ? 'is-selected' : ''}}" data-structure="balloon" bindtap="setQuoteStructure">含尾款</button>
-            <button class="quote-segment-button {{quoteForm.structure == 'interestOnly' ? 'is-selected' : ''}}" data-structure="interestOnly" bindtap="setQuoteStructure">先息后本</button>
+          <view class="quote-segmented four">
+            <button class="quote-segment-button {{quoteForm.structure == 'equalPayment' ? 'is-selected' : ''}}" data-structure="equalPayment" bindtap="setQuoteStructure" aria-selected="{{quoteForm.structure == 'equalPayment'}}">等额月供</button>
+            <button class="quote-segment-button {{quoteForm.structure == 'equalPrincipal' ? 'is-selected' : ''}}" data-structure="equalPrincipal" bindtap="setQuoteStructure" aria-selected="{{quoteForm.structure == 'equalPrincipal'}}">等额本金</button>
+            <button class="quote-segment-button {{quoteForm.structure == 'balloon' ? 'is-selected' : ''}}" data-structure="balloon" bindtap="setQuoteStructure" aria-selected="{{quoteForm.structure == 'balloon'}}">含尾款</button>
+            <button class="quote-segment-button {{quoteForm.structure == 'interestOnly' ? 'is-selected' : ''}}" data-structure="interestOnly" bindtap="setQuoteStructure" aria-selected="{{quoteForm.structure == 'interestOnly'}}">先息后本</button>
           </view>
           <view class="quote-field">
-            <text class="quote-field-label">{{quoteForm.structure == 'interestOnly' ? '每期利息' : '每期还款'}}</text>
+            <text class="quote-field-label">{{quoteForm.structure == 'interestOnly' ? '每期利息' : (quoteForm.structure == 'equalPrincipal' ? '首月还款' : '每期还款')}}</text>
             <view class="quote-field-control">
-              <input class="quote-input" placeholder-class="quote-input-placeholder" placeholder="按合同填写" type="digit" value="{{quoteForm.monthlyPayment}}" data-form="quoteForm" data-field="monthlyPayment" bindinput="onInput" />
+              <input class="quote-input" placeholder-class="quote-input-placeholder" placeholder="{{quoteForm.structure == 'equalPrincipal' ? '按合同第 1 期填写' : '按合同填写'}}" type="digit" value="{{quoteForm.monthlyPayment}}" data-form="quoteForm" data-field="monthlyPayment" bindinput="onInput" />
               <text class="quote-unit">元</text>
             </view>
           </view>
+          <text class="quote-form-hint" wx:if="{{quoteForm.structure == 'equalPrincipal'}}">等额本金每期本金相同、还款逐月递减：填第 1 期还款，系统按“本金 ÷ 期数”推出每期本金并反推利率；第 1 期不是整月计息（首期还款明显偏高或偏低）时，请改填第 2 期还款。</text>
           <view class="quote-field" wx:if="{{quoteForm.structure == 'balloon'}}">
             <text class="quote-field-label">末期尾款</text>
             <view class="quote-field-control">
@@ -182,9 +184,9 @@
         <view class="quote-form-card quote-fee-card">
           <text class="quote-section-title">费用情况</text>
           <view class="quote-segmented three">
-            <button class="quote-segment-button {{quoteForm.feeStatus == 'unknown' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="feeStatus" data-value="unknown" bindtap="setFormValue">未核对</button>
-            <button class="quote-segment-button {{quoteForm.feeStatus == 'none' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="feeStatus" data-value="none" bindtap="setFormValue">确认无费用</button>
-            <button class="quote-segment-button {{quoteForm.feeStatus == 'known' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="feeStatus" data-value="known" bindtap="setFormValue">有费用</button>
+            <button class="quote-segment-button {{quoteForm.feeStatus == 'unknown' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="feeStatus" data-value="unknown" bindtap="setFormValue" aria-selected="{{quoteForm.feeStatus == 'unknown'}}">未核对</button>
+            <button class="quote-segment-button {{quoteForm.feeStatus == 'none' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="feeStatus" data-value="none" bindtap="setFormValue" aria-selected="{{quoteForm.feeStatus == 'none'}}">确认无费用</button>
+            <button class="quote-segment-button {{quoteForm.feeStatus == 'known' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="feeStatus" data-value="known" bindtap="setFormValue" aria-selected="{{quoteForm.feeStatus == 'known'}}">有费用</button>
           </view>
           <block wx:if="{{quoteForm.feeStatus == 'known'}}">
             <view class="quote-field">
@@ -197,7 +199,7 @@
             <view class="quote-field">
               <text class="quote-field-label">每期费用</text>
               <view class="quote-field-control">
-                <input class="quote-input" placeholder-class="quote-input-placeholder" placeholder="每月固定服务费等" type="digit" value="{{quoteForm.periodicFee}}" data-form="quoteForm" data-field="periodicFee" bindinput="onInput" />
+                <input class="quote-input" placeholder-class="quote-input-placeholder" placeholder="没有填 0；每月服务费等" type="digit" value="{{quoteForm.periodicFee}}" data-form="quoteForm" data-field="periodicFee" bindinput="onInput" />
                 <text class="quote-unit">元</text>
               </view>
             </view>
@@ -210,15 +212,15 @@
             </view>
           </view>
           <view class="quote-segmented two slim">
-            <button class="quote-segment-button {{quoteForm.claimedRateMode == 'annual' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="claimedRateMode" data-value="annual" bindtap="setFormValue">标注为年利率</button>
-            <button class="quote-segment-button {{quoteForm.claimedRateMode == 'monthly' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="claimedRateMode" data-value="monthly" bindtap="setFormValue">标注为月利率</button>
+            <button class="quote-segment-button {{quoteForm.claimedRateMode == 'annual' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="claimedRateMode" data-value="annual" bindtap="setFormValue" aria-selected="{{quoteForm.claimedRateMode == 'annual'}}">标注为年利率</button>
+            <button class="quote-segment-button {{quoteForm.claimedRateMode == 'monthly' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="claimedRateMode" data-value="monthly" bindtap="setFormValue" aria-selected="{{quoteForm.claimedRateMode == 'monthly'}}">标注为月利率</button>
           </view>
           <text class="quote-form-hint">合同写“平息”或“月费率”时，不要当作月利率比较；请到“平息换算”按合同口径核对。</text>
           <view class="quote-prepay-row">
             <text class="quote-prepay-label">提前还款规则是否已知？</text>
             <view class="quote-inline-choice">
-              <button class="quote-inline-button {{quoteForm.prepayKnown == 'yes' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="prepayKnown" data-value="yes" bindtap="setFormValue">已知</button>
-              <button class="quote-inline-button {{quoteForm.prepayKnown == 'no' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="prepayKnown" data-value="no" bindtap="setFormValue">不清楚</button>
+              <button class="quote-inline-button {{quoteForm.prepayKnown == 'yes' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="prepayKnown" data-value="yes" bindtap="setFormValue" aria-selected="{{quoteForm.prepayKnown == 'yes'}}">已知</button>
+              <button class="quote-inline-button {{quoteForm.prepayKnown == 'no' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="prepayKnown" data-value="no" bindtap="setFormValue" aria-selected="{{quoteForm.prepayKnown == 'no'}}">不清楚</button>
             </view>
           </view>
         </view>
@@ -236,19 +238,24 @@
           <view class="quote-result-hero">
             <text class="quote-result-label">{{quoteResult.rateLabel}}</text>
             <text class="quote-result-value">{{quoteResult.annualEffectiveRate}}</text>
+            <text class="quote-result-simple">{{quoteResult.simpleRateLabel}} {{quoteResult.annualSimpleRate}}</text>
             <text class="quote-result-summary">{{quoteResult.summaryText}}</text>
           </view>
           <text class="quote-form-hint" wx:if="{{quoteResult.purpose == 'home'}}">若合同会随 LPR 重定价，本页只按当前填入的金额测算；后续月供请用“LPR 情景”再核对。</text>
           <view class="quote-result-grid">
             <view class="quote-metric">
-              <text>已录入成本合计</text>
+              <text>{{quoteResult.costLabel}}</text>
               <text>{{quoteResult.totalFinancingCost}}</text>
             </view>
             <view class="quote-metric">
               <text>单项最高已录入支出</text>
               <text>{{quoteResult.maxCashPressure}}</text>
             </view>
-            <view class="quote-metric full">
+            <view class="quote-metric">
+              <text>最高每期还款</text>
+              <text>{{quoteResult.maxPayment}}</text>
+            </view>
+            <view class="quote-metric">
               <text>末期还款</text>
               <text>{{quoteResult.lastPayment}}</text>
             </view>
@@ -275,7 +282,7 @@
             <view class="quote-compare-item" wx:for="{{quoteComparisons}}" wx:key="id">
               <view class="quote-compare-copy">
                 <text class="quote-compare-purpose">{{item.purpose == 'home' ? '买房报价' : '买车报价'}}</text>
-                <text class="quote-compare-detail">年化 {{item.annualEffectiveRate}} · 总成本 {{item.totalFinancingCost}} 元</text>
+                <text class="quote-compare-detail">复利年化 {{item.annualEffectiveRate}} · 单利年化 {{item.annualSimpleRate}} · 总成本 {{item.totalFinancingCost}} 元</text>
                 <text class="quote-compare-detail">单项最高已录入支出 {{item.maxCashPressure}} 元 · 末期 {{item.lastPayment}} 元</text>
               </view>
               <button class="quote-compare-remove" data-id="{{item.id}}" bindtap="removeQuoteComparison">移除</button>
@@ -296,7 +303,7 @@
   </view>
 
   <view wx:elif="{{screenMode == 'history'}}" class="history-screen">
-    <view class="history-hero">
+    <view class="history-hero screen-hero" style="{{headerStyle}}">
       <view class="history-topbar">
         <view class="history-brand">
           <view class="history-brand-mark">
@@ -304,7 +311,7 @@
           </view>
           <view class="history-brand-copy">
             <text class="history-title">报价体检记录</text>
-            <text class="history-subtitle">仅保存在本机</text>
+            <text class="history-subtitle">仅保存在本机，最多保存 30 份</text>
           </view>
         </view>
         <view class="history-top-actions">
@@ -322,6 +329,9 @@
         </view>
       </view>
       <text class="history-export-note">导出文件仅保存在本机；清理前请完成分享或保存。</text>
+      <view wx:if="{{quoteHistoryReadFailed}}" class="history-recovery">
+        <text class="history-recovery-text">本机历史暂时无法读取，请稍后重试。原有记录不会被清空或覆盖。</text>
+      </view>
       <view wx:if="{{quoteHistoryRecovery}}" class="history-recovery">
         <text class="history-recovery-text">本机历史数据异常，已阻止覆盖。清空异常历史后可重新保存。</text>
         <button class="history-clear" bindtap="confirmRecoverQuoteHistory">清空异常历史</button>
@@ -343,7 +353,7 @@
           </view>
         </view>
       </view>
-      <view class="history-empty" wx:if="{{quoteHistory.length === 0 && !quoteHistoryRecovery}}">
+      <view class="history-empty" wx:if="{{quoteHistory.length === 0 && !quoteHistoryRecovery && !quoteHistoryReadFailed}}">
         <image class="history-empty-logo" src="/assets/logo.png" mode="aspectFit" />
         <text class="history-empty-title">还没有保存的体检报告</text>
         <text class="history-empty-text">完成一次报价体检后，可以把结果保存到这里。</text>
@@ -353,7 +363,7 @@
   </view>
 
   <view wx:else class="tools-screen">
-  <view class="hero">
+  <view class="hero screen-hero" style="{{headerStyle}}">
     <view class="masthead">
       <view class="brand-block">
         <view class="brand-mark">
@@ -381,24 +391,24 @@
     <view class="switch-card">
       <text class="section-label">贷款类型</text>
       <view class="segmented two">
-        <text wx:for="{{loanTypeList}}" wx:key="value" class="{{loanType == item.value ? 'active' : ''}}" data-value="{{item.value}}" bindtap="setLoanType">{{item.label}}</text>
+        <text wx:for="{{loanTypeList}}" wx:key="value" class="{{loanType == item.value ? 'active' : ''}}" data-value="{{item.value}}" bindtap="setLoanType" aria-role="button" aria-selected="{{loanType == item.value}}">{{item.label}}</text>
       </view>
     </view>
 
     <view class="tool-grid">
-      <view wx:for="{{toolList}}" wx:key="value" class="tool {{activeTool == item.value ? 'active' : ''}}" data-tool="{{item.value}}" bindtap="switchTool">{{item.label}}</view>
+      <view wx:for="{{toolList}}" wx:key="value" class="tool {{activeTool == item.value ? 'active' : ''}}" data-tool="{{item.value}}" bindtap="switchTool" aria-role="button" aria-selected="{{activeTool == item.value}}">{{item.label}}</view>
     </view>
 
     <view class="tool-guide">
       <text class="tool-guide-text">{{toolHint}}</text>
-      <text class="sample-btn" bindtap="fillSample">一键示例</text>
+      <text class="sample-btn" bindtap="fillSample" aria-role="button">一键示例</text>
     </view>
   </view>
 
   <view wx:if="{{activeTool == 'payment'}}" class="panel">
     <view class="segmented two">
-      <text class="{{paymentForm.inputMode == 'loan' ? 'active' : ''}}" data-form="paymentForm" data-field="inputMode" data-value="loan" bindtap="setFormValue">填贷款额</text>
-      <text class="{{paymentForm.inputMode == 'price' ? 'active' : ''}}" data-form="paymentForm" data-field="inputMode" data-value="price" bindtap="setFormValue">{{loanType == 'car' ? '车价−首付' : '房价−首付'}}</text>
+      <text class="{{paymentForm.inputMode == 'loan' ? 'active' : ''}}" data-form="paymentForm" data-field="inputMode" data-value="loan" bindtap="setFormValue" aria-role="button" aria-selected="{{paymentForm.inputMode == 'loan'}}">填贷款额</text>
+      <text class="{{paymentForm.inputMode == 'price' ? 'active' : ''}}" data-form="paymentForm" data-field="inputMode" data-value="price" bindtap="setFormValue" aria-role="button" aria-selected="{{paymentForm.inputMode == 'price'}}">{{loanType == 'car' ? '车价−首付' : '房价−首付'}}</text>
     </view>
     <view class="field" wx:if="{{paymentForm.inputMode == 'loan'}}">
       <text class="label">贷款本金</text>
@@ -412,7 +422,7 @@
         <text class="unit">{{paymentForm.unit == 'wan' ? '万' : '元'}}</text>
       </view>
       <view class="quick-row">
-        <text wx:for="{{downRatioOptions}}" wx:key="*this" data-form="paymentForm" data-field="downRatio" data-value="{{item}}" bindtap="setFormValue">首付{{item}}%</text>
+        <text wx:for="{{downRatioOptions}}" wx:key="*this" data-form="paymentForm" data-field="downRatio" data-value="{{item}}" bindtap="setFormValue" class="{{paymentForm.downRatio == item ? 'active' : ''}}" aria-role="button" aria-selected="{{paymentForm.downRatio == item}}">首付{{item}}%</text>
       </view>
       <text class="ratio-amount-hint" wx:if="{{downRatioAmountHint}}">{{downRatioAmountHint}}</text>
       <view class="field">
@@ -422,8 +432,8 @@
       </view>
     </block>
     <view class="segmented two">
-      <text class="{{paymentForm.unit == 'yuan' ? 'active' : ''}}" data-form="paymentForm" data-field="unit" data-value="yuan" bindtap="setFormValue">按元</text>
-      <text class="{{paymentForm.unit == 'wan' ? 'active' : ''}}" data-form="paymentForm" data-field="unit" data-value="wan" bindtap="setFormValue">按万</text>
+      <text class="{{paymentForm.unit == 'yuan' ? 'active' : ''}}" data-form="paymentForm" data-field="unit" data-value="yuan" bindtap="setFormValue" aria-role="button" aria-selected="{{paymentForm.unit == 'yuan'}}">按元</text>
+      <text class="{{paymentForm.unit == 'wan' ? 'active' : ''}}" data-form="paymentForm" data-field="unit" data-value="wan" bindtap="setFormValue" aria-role="button" aria-selected="{{paymentForm.unit == 'wan'}}">按万</text>
     </view>
     <view class="field">
       <text class="label">还款期数</text>
@@ -431,7 +441,7 @@
       <text class="unit">期</text>
     </view>
     <view class="quick-row">
-      <text wx:for="{{termOptionList}}" wx:key="value" data-form="paymentForm" data-value="{{item.value}}" bindtap="setMonths">{{item.label}}</text>
+      <text wx:for="{{termOptionList}}" wx:key="value" data-form="paymentForm" data-value="{{item.value}}" bindtap="setMonths" class="{{paymentForm.months == item.value ? 'active' : ''}}" aria-role="button" aria-selected="{{paymentForm.months == item.value}}">{{item.label}}</text>
     </view>
     <view class="field">
       <text class="label">{{paymentForm.rateMode == 'monthly' ? '月利率%' : '年化%'}}</text>
@@ -439,14 +449,14 @@
       <text class="unit">%</text>
     </view>
     <view class="segmented two">
-      <text class="{{paymentForm.rateMode == 'annual' ? 'active' : ''}}" data-form="paymentForm" data-field="rateMode" data-value="annual" bindtap="setFormValue">年化%</text>
-      <text class="{{paymentForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="paymentForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue">月利率%</text>
+      <text class="{{paymentForm.rateMode == 'annual' ? 'active' : ''}}" data-form="paymentForm" data-field="rateMode" data-value="annual" bindtap="setFormValue" aria-role="button" aria-selected="{{paymentForm.rateMode == 'annual'}}">年化%</text>
+      <text class="{{paymentForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="paymentForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue" aria-role="button" aria-selected="{{paymentForm.rateMode == 'monthly'}}">月利率%</text>
     </view>
     <text class="field-hint" wx:if="{{loanType == 'car' && paymentForm.rateMode == 'monthly'}}">这里按剩余本金递减计息；按原始本金全期计费的销售报价请使用“平息换算”。</text>
     <view class="segmented">
-      <text class="{{paymentForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="paymentForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue">等额本息</text>
-      <text class="{{paymentForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="paymentForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue">等额本金</text>
-      <text class="{{paymentForm.method == 'interestOnly' ? 'active' : ''}}" data-form="paymentForm" data-field="method" data-value="interestOnly" bindtap="setFormValue">先息后本</text>
+      <text class="{{paymentForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="paymentForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue" aria-role="button" aria-selected="{{paymentForm.method == 'equalInstallment'}}">等额本息</text>
+      <text class="{{paymentForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="paymentForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue" aria-role="button" aria-selected="{{paymentForm.method == 'equalPrincipal'}}">等额本金</text>
+      <text class="{{paymentForm.method == 'interestOnly' ? 'active' : ''}}" data-form="paymentForm" data-field="method" data-value="interestOnly" bindtap="setFormValue" aria-role="button" aria-selected="{{paymentForm.method == 'interestOnly'}}">先息后本</text>
     </view>
     <view class="{{paymentResult.errorLevel == 'error' ? 'form-error' : 'form-hint'}}" wx:if="{{paymentResult.error}}">{{paymentResult.error}}</view>
     <view class="result-block">
@@ -455,6 +465,7 @@
       <text class="result-summary-text">{{paymentResult.summaryText}}</text>
     </view>
     <view class="result-actions" wx:if="{{paymentResult.valid}}">
+      <text class="result-unit-note">金额单位：元</text>
       <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
@@ -474,8 +485,8 @@
       <text class="unit">{{comboForm.unit == 'wan' ? '万' : '元'}}</text>
     </view>
     <view class="segmented two">
-      <text class="{{comboForm.unit == 'yuan' ? 'active' : ''}}" data-form="comboForm" data-field="unit" data-value="yuan" bindtap="setFormValue">按元</text>
-      <text class="{{comboForm.unit == 'wan' ? 'active' : ''}}" data-form="comboForm" data-field="unit" data-value="wan" bindtap="setFormValue">按万</text>
+      <text class="{{comboForm.unit == 'yuan' ? 'active' : ''}}" data-form="comboForm" data-field="unit" data-value="yuan" bindtap="setFormValue" aria-role="button" aria-selected="{{comboForm.unit == 'yuan'}}">按元</text>
+      <text class="{{comboForm.unit == 'wan' ? 'active' : ''}}" data-form="comboForm" data-field="unit" data-value="wan" bindtap="setFormValue" aria-role="button" aria-selected="{{comboForm.unit == 'wan'}}">按万</text>
     </view>
     <view class="field">
       <text class="label">商贷{{comboForm.rateMode == 'monthly' ? '月利率' : '年化'}}</text>
@@ -498,12 +509,12 @@
       <text class="unit">年</text>
     </view>
     <view class="segmented two">
-      <text class="{{comboForm.rateMode == 'annual' ? 'active' : ''}}" data-form="comboForm" data-field="rateMode" data-value="annual" bindtap="setFormValue">年化%</text>
-      <text class="{{comboForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="comboForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue">月利率%</text>
+      <text class="{{comboForm.rateMode == 'annual' ? 'active' : ''}}" data-form="comboForm" data-field="rateMode" data-value="annual" bindtap="setFormValue" aria-role="button" aria-selected="{{comboForm.rateMode == 'annual'}}">年化%</text>
+      <text class="{{comboForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="comboForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue" aria-role="button" aria-selected="{{comboForm.rateMode == 'monthly'}}">月利率%</text>
     </view>
     <view class="segmented two">
-      <text class="{{comboForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="comboForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue">等额本息</text>
-      <text class="{{comboForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="comboForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue">等额本金</text>
+      <text class="{{comboForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="comboForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue" aria-role="button" aria-selected="{{comboForm.method == 'equalInstallment'}}">等额本息</text>
+      <text class="{{comboForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="comboForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue" aria-role="button" aria-selected="{{comboForm.method == 'equalPrincipal'}}">等额本金</text>
     </view>
     <view class="{{comboResult.errorLevel == 'error' ? 'form-error' : 'form-hint'}}" wx:if="{{comboResult.error}}">{{comboResult.error}}</view>
     <view class="result-block">
@@ -512,10 +523,11 @@
       <text class="result-summary-text">{{comboResult.summaryText}}</text>
     </view>
     <view class="result-actions" wx:if="{{comboResult.valid}}">
+      <text class="result-unit-note">金额单位：元</text>
       <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
-      <view class="metric main"><text>首月/每月</text><text>{{comboResult.primaryPayment}}</text></view>
+      <view class="metric main"><text>{{comboResult.primaryLabel}}</text><text>{{comboResult.primaryPayment}}</text></view>
       <view class="metric"><text>末期还款</text><text>{{comboResult.lastPayment}}</text></view>
       <view class="metric"><text>总利息</text><text>{{comboResult.totalInterest}}</text></view>
       <view class="metric"><text>还款总额</text><text>{{comboResult.totalPayment}}</text></view>
@@ -535,7 +547,7 @@
       <text class="unit">期</text>
     </view>
     <view class="quick-row">
-      <text wx:for="{{termOptionList}}" wx:key="value" data-form="budgetForm" data-value="{{item.value}}" bindtap="setMonths">{{item.label}}</text>
+      <text wx:for="{{termOptionList}}" wx:key="value" data-form="budgetForm" data-value="{{item.value}}" bindtap="setMonths" class="{{budgetForm.months == item.value ? 'active' : ''}}" aria-role="button" aria-selected="{{budgetForm.months == item.value}}">{{item.label}}</text>
     </view>
     <view class="field">
       <text class="label">{{budgetForm.rateMode == 'monthly' ? '月利率%' : '年化%'}}</text>
@@ -543,12 +555,12 @@
       <text class="unit">%</text>
     </view>
     <view class="segmented two">
-      <text class="{{budgetForm.rateMode == 'annual' ? 'active' : ''}}" data-form="budgetForm" data-field="rateMode" data-value="annual" bindtap="setFormValue">年化%</text>
-      <text class="{{budgetForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="budgetForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue">月利率%</text>
+      <text class="{{budgetForm.rateMode == 'annual' ? 'active' : ''}}" data-form="budgetForm" data-field="rateMode" data-value="annual" bindtap="setFormValue" aria-role="button" aria-selected="{{budgetForm.rateMode == 'annual'}}">年化%</text>
+      <text class="{{budgetForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="budgetForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue" aria-role="button" aria-selected="{{budgetForm.rateMode == 'monthly'}}">月利率%</text>
     </view>
     <view class="segmented two">
-      <text class="{{budgetForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="budgetForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue">等额本息</text>
-      <text class="{{budgetForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="budgetForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue">等额本金</text>
+      <text class="{{budgetForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="budgetForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue" aria-role="button" aria-selected="{{budgetForm.method == 'equalInstallment'}}">等额本息</text>
+      <text class="{{budgetForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="budgetForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue" aria-role="button" aria-selected="{{budgetForm.method == 'equalPrincipal'}}">等额本金</text>
     </view>
     <view class="{{budgetResult.errorLevel == 'error' ? 'form-error' : 'form-hint'}}" wx:if="{{budgetResult.error}}">{{budgetResult.error}}</view>
     <view class="result-block">
@@ -557,6 +569,7 @@
       <text class="result-summary-text">{{budgetResult.summaryText}}</text>
     </view>
     <view class="result-actions" wx:if="{{budgetResult.valid}}">
+      <text class="result-unit-note">金额单位：元</text>
       <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
@@ -575,18 +588,18 @@
       <text class="unit">{{actualForm.unit == 'wan' ? '万' : '元'}}</text>
     </view>
     <view class="segmented two">
-      <text class="{{actualForm.unit == 'yuan' ? 'active' : ''}}" data-form="actualForm" data-field="unit" data-value="yuan" bindtap="setFormValue">按元</text>
-      <text class="{{actualForm.unit == 'wan' ? 'active' : ''}}" data-form="actualForm" data-field="unit" data-value="wan" bindtap="setFormValue">按万</text>
+      <text class="{{actualForm.unit == 'yuan' ? 'active' : ''}}" data-form="actualForm" data-field="unit" data-value="yuan" bindtap="setFormValue" aria-role="button" aria-selected="{{actualForm.unit == 'yuan'}}">按元</text>
+      <text class="{{actualForm.unit == 'wan' ? 'active' : ''}}" data-form="actualForm" data-field="unit" data-value="wan" bindtap="setFormValue" aria-role="button" aria-selected="{{actualForm.unit == 'wan'}}">按万</text>
     </view>
     <text class="section-label inner">还款结构</text>
     <view class="segmented">
-      <text class="{{actualForm.paymentStructure == 'equalPayment' ? 'active' : ''}}" data-form="actualForm" data-field="paymentStructure" data-value="equalPayment" bindtap="setFormValue">等额月供</text>
-      <text class="{{actualForm.paymentStructure == 'balloon' ? 'active' : ''}}" data-form="actualForm" data-field="paymentStructure" data-value="balloon" bindtap="setFormValue">尾款贷</text>
-      <text class="{{actualForm.paymentStructure == 'interestOnly' ? 'active' : ''}}" data-form="actualForm" data-field="paymentStructure" data-value="interestOnly" bindtap="setFormValue">先息后本</text>
+      <text class="{{actualForm.paymentStructure == 'equalPayment' ? 'active' : ''}}" data-form="actualForm" data-field="paymentStructure" data-value="equalPayment" bindtap="setFormValue" aria-role="button" aria-selected="{{actualForm.paymentStructure == 'equalPayment'}}">等额月供</text>
+      <text class="{{actualForm.paymentStructure == 'balloon' ? 'active' : ''}}" data-form="actualForm" data-field="paymentStructure" data-value="balloon" bindtap="setFormValue" aria-role="button" aria-selected="{{actualForm.paymentStructure == 'balloon'}}">尾款贷</text>
+      <text class="{{actualForm.paymentStructure == 'interestOnly' ? 'active' : ''}}" data-form="actualForm" data-field="paymentStructure" data-value="interestOnly" bindtap="setFormValue" aria-role="button" aria-selected="{{actualForm.paymentStructure == 'interestOnly'}}">先息后本</text>
     </view>
     <view class="segmented two" wx:if="{{actualForm.paymentStructure == 'equalPayment'}}">
-      <text class="{{actualForm.inputMode == 'payment' ? 'active' : ''}}" data-form="actualForm" data-field="inputMode" data-value="payment" bindtap="setFormValue">知道月供</text>
-      <text class="{{actualForm.inputMode == 'interest' ? 'active' : ''}}" data-form="actualForm" data-field="inputMode" data-value="interest" bindtap="setFormValue">只知总利息</text>
+      <text class="{{actualForm.inputMode == 'payment' ? 'active' : ''}}" data-form="actualForm" data-field="inputMode" data-value="payment" bindtap="setFormValue" aria-role="button" aria-selected="{{actualForm.inputMode == 'payment'}}">知道月供</text>
+      <text class="{{actualForm.inputMode == 'interest' ? 'active' : ''}}" data-form="actualForm" data-field="inputMode" data-value="interest" bindtap="setFormValue" aria-role="button" aria-selected="{{actualForm.inputMode == 'interest'}}">只知总利息</text>
     </view>
     <view class="field" wx:if="{{actualForm.inputMode == 'payment'}}">
       <text class="label">{{actualForm.paymentStructure == 'interestOnly' ? '每期利息' : '实际月供'}}</text>
@@ -619,8 +632,8 @@
       <text class="unit">%</text>
     </view>
     <view class="segmented two">
-      <text class="{{actualForm.claimedRateMode == 'annual' ? 'active' : ''}}" data-form="actualForm" data-field="claimedRateMode" data-value="annual" bindtap="setFormValue">标注为年利率</text>
-      <text class="{{actualForm.claimedRateMode == 'monthly' ? 'active' : ''}}" data-form="actualForm" data-field="claimedRateMode" data-value="monthly" bindtap="setFormValue">标注为月利率</text>
+      <text class="{{actualForm.claimedRateMode == 'annual' ? 'active' : ''}}" data-form="actualForm" data-field="claimedRateMode" data-value="annual" bindtap="setFormValue" aria-role="button" aria-selected="{{actualForm.claimedRateMode == 'annual'}}">标注为年利率</text>
+      <text class="{{actualForm.claimedRateMode == 'monthly' ? 'active' : ''}}" data-form="actualForm" data-field="claimedRateMode" data-value="monthly" bindtap="setFormValue" aria-role="button" aria-selected="{{actualForm.claimedRateMode == 'monthly'}}">标注为月利率</text>
     </view>
     <text class="field-hint">未录入费用不会计入结果；费用未核对时，结果只能视为已录入项目的下限。<text wx:if="{{actualForm.inputMode == 'interest'}}">只知总利息只能按等额月供折算；尾款贷和先息后本必须填写实际还款结构。</text></text>
     <view class="{{actualResult.errorLevel == 'error' ? 'form-error' : 'form-hint'}}" wx:if="{{actualResult.error}}">{{actualResult.error}}</view>
@@ -630,6 +643,7 @@
       <text class="result-summary-text">{{actualResult.summaryText}}</text>
     </view>
     <view class="result-actions" wx:if="{{actualResult.valid}}">
+      <text class="result-unit-note">金额单位：元</text>
       <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
@@ -654,8 +668,8 @@
       <text class="unit">{{flatForm.unit == 'wan' ? '万' : '元'}}</text>
     </view>
     <view class="segmented two">
-      <text class="{{flatForm.unit == 'yuan' ? 'active' : ''}}" data-form="flatForm" data-field="unit" data-value="yuan" bindtap="setFormValue">按元</text>
-      <text class="{{flatForm.unit == 'wan' ? 'active' : ''}}" data-form="flatForm" data-field="unit" data-value="wan" bindtap="setFormValue">按万</text>
+      <text class="{{flatForm.unit == 'yuan' ? 'active' : ''}}" data-form="flatForm" data-field="unit" data-value="yuan" bindtap="setFormValue" aria-role="button" aria-selected="{{flatForm.unit == 'yuan'}}">按元</text>
+      <text class="{{flatForm.unit == 'wan' ? 'active' : ''}}" data-form="flatForm" data-field="unit" data-value="wan" bindtap="setFormValue" aria-role="button" aria-selected="{{flatForm.unit == 'wan'}}">按万</text>
     </view>
     <view class="field">
       <text class="label">{{flatForm.rateMode == 'annual' ? '平息年化费率%' : '平息月费率%'}}</text>
@@ -668,8 +682,8 @@
       <text class="unit">期</text>
     </view>
     <view class="segmented two">
-      <text class="{{flatForm.rateMode == 'annual' ? 'active' : ''}}" data-form="flatForm" data-field="rateMode" data-value="annual" bindtap="setFormValue">平息年化%</text>
-      <text class="{{flatForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="flatForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue">平息月费率%</text>
+      <text class="{{flatForm.rateMode == 'annual' ? 'active' : ''}}" data-form="flatForm" data-field="rateMode" data-value="annual" bindtap="setFormValue" aria-role="button" aria-selected="{{flatForm.rateMode == 'annual'}}">平息年化%</text>
+      <text class="{{flatForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="flatForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue" aria-role="button" aria-selected="{{flatForm.rateMode == 'monthly'}}">平息月费率%</text>
     </view>
     <text class="field-hint">平息按原始本金全期计费，真实资金占用会逐月减少。</text>
     <view class="{{flatResult.errorLevel == 'error' ? 'form-error' : 'form-hint'}}" wx:if="{{flatResult.error}}">{{flatResult.error}}</view>
@@ -679,6 +693,7 @@
       <text class="result-summary-text">{{flatResult.summaryText}}</text>
     </view>
     <view class="result-actions" wx:if="{{flatResult.valid}}">
+      <text class="result-unit-note">金额单位：元</text>
       <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
@@ -698,8 +713,8 @@
       <text class="unit">{{balloonForm.unit == 'wan' ? '万' : '元'}}</text>
     </view>
     <view class="segmented two">
-      <text class="{{balloonForm.unit == 'yuan' ? 'active' : ''}}" data-form="balloonForm" data-field="unit" data-value="yuan" bindtap="setFormValue">按元</text>
-      <text class="{{balloonForm.unit == 'wan' ? 'active' : ''}}" data-form="balloonForm" data-field="unit" data-value="wan" bindtap="setFormValue">按万</text>
+      <text class="{{balloonForm.unit == 'yuan' ? 'active' : ''}}" data-form="balloonForm" data-field="unit" data-value="yuan" bindtap="setFormValue" aria-role="button" aria-selected="{{balloonForm.unit == 'yuan'}}">按元</text>
+      <text class="{{balloonForm.unit == 'wan' ? 'active' : ''}}" data-form="balloonForm" data-field="unit" data-value="wan" bindtap="setFormValue" aria-role="button" aria-selected="{{balloonForm.unit == 'wan'}}">按万</text>
     </view>
     <view class="field">
       <text class="label">还款期数</text>
@@ -707,7 +722,7 @@
       <text class="unit">期</text>
     </view>
     <view class="quick-row">
-      <text wx:for="{{termOptionList}}" wx:key="value" data-form="balloonForm" data-value="{{item.value}}" bindtap="setMonths">{{item.label}}</text>
+      <text wx:for="{{termOptionList}}" wx:key="value" data-form="balloonForm" data-value="{{item.value}}" bindtap="setMonths" class="{{balloonForm.months == item.value ? 'active' : ''}}" aria-role="button" aria-selected="{{balloonForm.months == item.value}}">{{item.label}}</text>
     </view>
     <view class="field">
       <text class="label">{{balloonForm.rateMode == 'monthly' ? '月利率%' : '年化%'}}</text>
@@ -715,13 +730,14 @@
       <text class="unit">%</text>
     </view>
     <view class="segmented two">
-      <text class="{{balloonForm.rateMode == 'annual' ? 'active' : ''}}" data-form="balloonForm" data-field="rateMode" data-value="annual" bindtap="setFormValue">年化%</text>
-      <text class="{{balloonForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="balloonForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue">月利率%</text>
+      <text class="{{balloonForm.rateMode == 'annual' ? 'active' : ''}}" data-form="balloonForm" data-field="rateMode" data-value="annual" bindtap="setFormValue" aria-role="button" aria-selected="{{balloonForm.rateMode == 'annual'}}">年化%</text>
+      <text class="{{balloonForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="balloonForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue" aria-role="button" aria-selected="{{balloonForm.rateMode == 'monthly'}}">月利率%</text>
     </view>
     <view class="quick-row">
-      <text wx:for="{{balloonRatioOptions}}" wx:key="*this" data-form="balloonForm" data-field="balloonRatio" data-value="{{item}}" bindtap="setFormValue">尾款{{item}}%</text>
+      <text wx:for="{{balloonRatioOptions}}" wx:key="*this" data-form="balloonForm" data-field="balloonRatio" data-value="{{item}}" bindtap="setFormValue" class="{{balloonForm.balloonRatio == item ? 'active' : ''}}" aria-role="button" aria-selected="{{balloonForm.balloonRatio == item}}">尾款{{item}}%</text>
     </view>
     <text class="ratio-amount-hint" wx:if="{{balloonRatioAmountHint}}">{{balloonRatioAmountHint}}</text>
+    <text class="field-hint">尾款比例按贷款本金计算，不是车价；销售按车价比例报尾款时，请直接填尾款金额。</text>
     <view class="field">
       <text class="label">尾款{{balloonForm.balloonRatio ? balloonForm.balloonRatio + '%' : '金额'}}</text>
       <input class="input" placeholder-class="input-placeholder" placeholder="自定义尾款金额" type="digit" value="{{balloonForm.balloonAmount}}" data-form="balloonForm" data-field="balloonAmount" bindinput="onInput" />
@@ -734,6 +750,7 @@
       <text class="result-summary-text">{{balloonResult.summaryText}}</text>
     </view>
     <view class="result-actions" wx:if="{{balloonResult.valid}}">
+      <text class="result-unit-note">金额单位：元</text>
       <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
@@ -782,9 +799,27 @@
     </view>
     <view class="field">
       <text class="label">必选装/礼包</text>
-      <input class="input" placeholder-class="input-placeholder" placeholder="合同强制购买的项目" type="digit" value="{{carCostForm.requiredOptions}}" data-form="carCostForm" data-field="requiredOptions" bindinput="onInput" />
+      <input class="input" placeholder-class="input-placeholder" placeholder="全款方案要买的项目" type="digit" value="{{carCostForm.requiredOptions}}" data-form="carCostForm" data-field="requiredOptions" bindinput="onInput" />
       <text class="unit">元</text>
     </view>
+    <text class="field-hint">以上按全款方案填写，税费和上牌同时计入全款和分期。车价已是优惠后的成交价时，优惠金额填 0。</text>
+    <text class="section-label inner">分期方案不同的项目（不同才填）</text>
+    <view class="field">
+      <text class="label">分期优惠</text>
+      <input class="input" placeholder-class="input-placeholder" placeholder="留空＝同全款" type="digit" value="{{carCostForm.installmentDiscount}}" data-form="carCostForm" data-field="installmentDiscount" bindinput="onInput" />
+      <text class="unit">元</text>
+    </view>
+    <view class="field">
+      <text class="label">分期保险</text>
+      <input class="input" placeholder-class="input-placeholder" placeholder="留空＝同全款" type="digit" value="{{carCostForm.installmentInsurance}}" data-form="carCostForm" data-field="installmentInsurance" bindinput="onInput" />
+      <text class="unit">元</text>
+    </view>
+    <view class="field">
+      <text class="label">分期必选装/礼包</text>
+      <input class="input" placeholder-class="input-placeholder" placeholder="留空＝同全款" type="digit" value="{{carCostForm.installmentRequiredOptions}}" data-form="carCostForm" data-field="installmentRequiredOptions" bindinput="onInput" />
+      <text class="unit">元</text>
+    </view>
+    <text class="field-hint">分期客户被要求多买的保险、装潢包、礼包，或拿到的优惠和全款不一样时填这里；留空表示和全款相同。服务费、GPS 等金融费用仍填到下方“前置费用”。</text>
     <text class="section-label inner">分期合同</text>
     <view class="field">
       <text class="label">实际用于购车</text>
@@ -802,8 +837,8 @@
       <text class="unit">元</text>
     </view>
     <view class="segmented two">
-      <text class="{{carCostForm.upfrontFeePayment == 'deducted' ? 'active' : ''}}" data-form="carCostForm" data-field="upfrontFeePayment" data-value="deducted" bindtap="setFormValue">从放款中代扣</text>
-      <text class="{{carCostForm.upfrontFeePayment == 'cash' ? 'active' : ''}}" data-form="carCostForm" data-field="upfrontFeePayment" data-value="cash" bindtap="setFormValue">现金另付</text>
+      <text class="{{carCostForm.upfrontFeePayment == 'deducted' ? 'active' : ''}}" data-form="carCostForm" data-field="upfrontFeePayment" data-value="deducted" bindtap="setFormValue" aria-role="button" aria-selected="{{carCostForm.upfrontFeePayment == 'deducted'}}">从放款中代扣</text>
+      <text class="{{carCostForm.upfrontFeePayment == 'cash' ? 'active' : ''}}" data-form="carCostForm" data-field="upfrontFeePayment" data-value="cash" bindtap="setFormValue" aria-role="button" aria-selected="{{carCostForm.upfrontFeePayment == 'cash'}}">现金另付</text>
     </view>
     <view class="field">
       <text class="label">周期费用合计</text>
@@ -817,14 +852,14 @@
         <text class="result-summary-label">一句话结论</text>
         <text class="result-summary-text">{{carCostResult.summaryText}}</text>
       </view>
-      <view class="result-actions" wx:if="{{carCostResult.valid}}"><button class="result-copy-btn" bindtap="copySummary">复制结果</button></view>
+      <view class="result-actions" wx:if="{{carCostResult.valid}}"><text class="result-unit-note">金额单位：元</text><button class="result-copy-btn" bindtap="copySummary">复制结果</button></view>
       <view class="result-grid">
-        <view class="metric"><text>全款总支出</text><text>{{carCostResult.cashTotal}}</text></view>
         <view class="metric main"><text>分期总支出</text><text>{{carCostResult.installmentTotal}}</text></view>
+        <view class="metric"><text>全款总支出</text><text>{{carCostResult.cashTotal}}</text></view>
+        <view class="metric"><text>相对全款差额</text><text>{{carCostResult.differenceFromCash}}</text></view>
         <view class="metric"><text>分期车价差</text><text>{{carCostResult.pricePremium}}</text></view>
         <view class="metric"><text>融资成本</text><text>{{carCostResult.financingCost}}</text></view>
         <view class="metric"><text>分期首期现金</text><text>{{carCostResult.cashAtPurchase}}</text></view>
-        <view class="metric"><text>相对全款差额</text><text>{{carCostResult.differenceFromCash}}</text></view>
       </view>
     </view>
   </view>
@@ -832,8 +867,8 @@
   <view wx:if="{{activeTool == 'prepay'}}" class="panel">
     <text class="section-label">提前还款测算方式</text>
     <view class="segmented two">
-      <text class="{{prepayForm.mode == 'quick' ? 'active' : ''}}" data-form="prepayForm" data-field="mode" data-value="quick" bindtap="setFormValue">快速估算</text>
-      <text class="{{prepayForm.mode == 'exact' ? 'active' : ''}}" data-form="prepayForm" data-field="mode" data-value="exact" bindtap="setFormValue">账单结息测算</text>
+      <text class="{{prepayForm.mode == 'quick' ? 'active' : ''}}" data-form="prepayForm" data-field="mode" data-value="quick" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.mode == 'quick'}}">快速估算</text>
+      <text class="{{prepayForm.mode == 'exact' ? 'active' : ''}}" data-form="prepayForm" data-field="mode" data-value="exact" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.mode == 'exact'}}">账单结息测算</text>
     </view>
     <block wx:if="{{prepayForm.mode == 'quick'}}">
     <view class="field">
@@ -842,13 +877,13 @@
       <text class="unit">{{prepayForm.unit == 'wan' ? '万' : '元'}}</text>
     </view>
     <view class="segmented two">
-      <text class="{{prepayForm.unit == 'yuan' ? 'active' : ''}}" data-form="prepayForm" data-field="unit" data-value="yuan" bindtap="setFormValue">按元</text>
-      <text class="{{prepayForm.unit == 'wan' ? 'active' : ''}}" data-form="prepayForm" data-field="unit" data-value="wan" bindtap="setFormValue">按万</text>
+      <text class="{{prepayForm.unit == 'yuan' ? 'active' : ''}}" data-form="prepayForm" data-field="unit" data-value="yuan" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.unit == 'yuan'}}">按元</text>
+      <text class="{{prepayForm.unit == 'wan' ? 'active' : ''}}" data-form="prepayForm" data-field="unit" data-value="wan" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.unit == 'wan'}}">按万</text>
     </view>
     <text class="section-label inner">原还款方式</text>
     <view class="segmented two">
-      <text class="{{prepayForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="prepayForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue">等额本息</text>
-      <text class="{{prepayForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="prepayForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue">等额本金</text>
+      <text class="{{prepayForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="prepayForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.method == 'equalInstallment'}}">等额本息</text>
+      <text class="{{prepayForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="prepayForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.method == 'equalPrincipal'}}">等额本金</text>
     </view>
     <view class="field">
       <text class="label">当前剩余本金</text>
@@ -876,12 +911,12 @@
       <text class="unit">{{prepayForm.unit == 'wan' ? '万' : '元'}}</text>
     </view>
     <view class="segmented two">
-      <text class="{{prepayForm.rateMode == 'annual' ? 'active' : ''}}" data-form="prepayForm" data-field="rateMode" data-value="annual" bindtap="setFormValue">年化%</text>
-      <text class="{{prepayForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="prepayForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue">月利率%</text>
+      <text class="{{prepayForm.rateMode == 'annual' ? 'active' : ''}}" data-form="prepayForm" data-field="rateMode" data-value="annual" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.rateMode == 'annual'}}">年化%</text>
+      <text class="{{prepayForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="prepayForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.rateMode == 'monthly'}}">月利率%</text>
     </view>
     <view class="segmented two">
-      <text class="{{prepayForm.penaltyMode == 'percent' ? 'active' : ''}}" data-form="prepayForm" data-field="penaltyMode" data-value="percent" bindtap="setFormValue">违约金%</text>
-      <text class="{{prepayForm.penaltyMode == 'amount' ? 'active' : ''}}" data-form="prepayForm" data-field="penaltyMode" data-value="amount" bindtap="setFormValue">违约金额</text>
+      <text class="{{prepayForm.penaltyMode == 'percent' ? 'active' : ''}}" data-form="prepayForm" data-field="penaltyMode" data-value="percent" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.penaltyMode == 'percent'}}">违约金%</text>
+      <text class="{{prepayForm.penaltyMode == 'amount' ? 'active' : ''}}" data-form="prepayForm" data-field="penaltyMode" data-value="amount" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.penaltyMode == 'amount'}}">违约金额</text>
     </view>
     <view class="field" wx:if="{{prepayForm.penaltyMode == 'percent'}}">
       <text class="label">违约金比例</text>
@@ -894,12 +929,12 @@
       <text class="unit">{{prepayForm.unit == 'wan' ? '万' : '元'}}</text>
     </view>
     <view class="segmented two">
-      <text class="{{prepayForm.reduceMode == 'term' ? 'active' : ''}}" data-form="prepayForm" data-field="reduceMode" data-value="term" bindtap="setFormValue">缩短期限</text>
-      <text class="{{prepayForm.reduceMode == 'payment' ? 'active' : ''}}" data-form="prepayForm" data-field="reduceMode" data-value="payment" bindtap="setFormValue">降低月供</text>
+      <text class="{{prepayForm.reduceMode == 'term' ? 'active' : ''}}" data-form="prepayForm" data-field="reduceMode" data-value="term" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.reduceMode == 'term'}}">缩短期限</text>
+      <text class="{{prepayForm.reduceMode == 'payment' ? 'active' : ''}}" data-form="prepayForm" data-field="reduceMode" data-value="payment" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.reduceMode == 'payment'}}">降低月供</text>
     </view>
-    <text class="field-hint">默认按最近一期还款完成后立即提前还款估算，不包含两个还款日之间的按日利息。</text>
+    <text class="field-hint">默认按最近一期还款完成后立即提前还款估算，不包含两个还款日之间的按日利息。节省利息是剩余期内少付利息的名义合计，未折现。</text>
     <text class="field-hint">填写与原计划不一致的账单余额时，按该余额、当前利率和剩余期数重建后续估算计划；实际以最新还款计划和结清试算单为准。</text>
-    <text class="field-hint">高利率、长期且本金偿还较少时，逐期四舍五入可能明显影响省息和期数，以银行最新试算为准。</text>
+    <text class="field-hint">高利率、长期且本金偿还较少时，逐期四舍五入可能明显影响省息和期数，以最新还款计划和结清试算单为准。</text>
     <view class="{{prepayResult.errorLevel == 'error' ? 'form-error' : 'form-hint'}}" wx:if="{{prepayResult.error}}">{{prepayResult.error}}</view>
     <view class="result-block">
     <view class="result-summary" wx:if="{{prepayResult.summaryText}}">
@@ -908,15 +943,16 @@
     </view>
     <text class="field-hint" wx:if="{{prepayResult.scopeText}}">{{prepayResult.scopeText}}</text>
     <view class="result-actions" wx:if="{{prepayResult.valid}}">
+      <text class="result-unit-note">金额单位：元</text>
       <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
+      <view class="metric main"><text>{{prepayResult.netSavedLabel}}</text><text class="{{prepayResult.netSavedNegative ? 'negative' : ''}}">{{prepayResult.penaltyKnown ? prepayResult.netSaved : prepayResult.interestSaved}}</text></view>
       <view class="metric"><text>当前剩余本金</text><text>{{prepayResult.remainingBalance}}</text></view>
       <view class="metric"><text>还后本金</text><text>{{prepayResult.afterPrepayBalance}}</text></view>
-      <view class="metric"><text>预计省利息</text><text>{{prepayResult.interestSaved}}</text></view>
+      <view class="metric" wx:if="{{prepayResult.penaltyKnown}}"><text>预计省利息</text><text>{{prepayResult.interestSaved}}</text></view>
       <view class="metric"><text>违约金</text><text>{{prepayResult.penalty}}</text></view>
-      <view class="metric main"><text>{{prepayResult.netSavedLabel}}</text><text class="{{prepayResult.netSavedNegative ? 'negative' : ''}}">{{prepayResult.penaltyKnown ? prepayResult.netSaved : prepayResult.interestSaved}}</text></view>
-      <view class="metric"><text>新剩余期数</text><text>{{prepayResult.newRemainingMonths}}期</text></view>
+      <view class="metric"><text>新剩余期数</text><text>{{prepayResult.newRemainingMonths}}{{prepayResult.valid ? '期' : ''}}</text></view>
       <view class="metric"><text>{{prepayResult.oldMonthlyPaymentLabel}}</text><text>{{prepayResult.oldMonthlyPayment}}</text></view>
       <view class="metric"><text>新月供</text><text>{{prepayResult.newMonthlyPayment}}</text></view>
     </view>
@@ -925,13 +961,13 @@
     <block wx:else>
       <text class="field-hint">用于已有“当前剩余本金”和账单应计利息的场景。账单结息能提高本次结算金额的准确性，但后续计划仍是固定利率估算。</text>
       <view class="segmented two">
-        <text class="{{prepayForm.unit == 'yuan' ? 'active' : ''}}" data-form="prepayForm" data-field="unit" data-value="yuan" bindtap="setFormValue">按元</text>
-        <text class="{{prepayForm.unit == 'wan' ? 'active' : ''}}" data-form="prepayForm" data-field="unit" data-value="wan" bindtap="setFormValue">按万</text>
+        <text class="{{prepayForm.unit == 'yuan' ? 'active' : ''}}" data-form="prepayForm" data-field="unit" data-value="yuan" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.unit == 'yuan'}}">按元</text>
+        <text class="{{prepayForm.unit == 'wan' ? 'active' : ''}}" data-form="prepayForm" data-field="unit" data-value="wan" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.unit == 'wan'}}">按万</text>
       </view>
       <text class="section-label inner">原还款方式</text>
       <view class="segmented two">
-        <text class="{{prepayForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="prepayForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue">等额本息</text>
-        <text class="{{prepayForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="prepayForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue">等额本金</text>
+        <text class="{{prepayForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="prepayForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.method == 'equalInstallment'}}">等额本息</text>
+        <text class="{{prepayForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="prepayForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.method == 'equalPrincipal'}}">等额本金</text>
       </view>
       <view class="field">
         <text class="label">当前剩余本金</text>
@@ -949,8 +985,8 @@
         <text class="unit">%</text>
       </view>
       <view class="segmented two">
-        <text class="{{prepayForm.rateMode == 'annual' ? 'active' : ''}}" data-form="prepayForm" data-field="rateMode" data-value="annual" bindtap="setFormValue">年化%</text>
-        <text class="{{prepayForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="prepayForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue">月利率%</text>
+        <text class="{{prepayForm.rateMode == 'annual' ? 'active' : ''}}" data-form="prepayForm" data-field="rateMode" data-value="annual" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.rateMode == 'annual'}}">年化%</text>
+        <text class="{{prepayForm.rateMode == 'monthly' ? 'active' : ''}}" data-form="prepayForm" data-field="rateMode" data-value="monthly" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.rateMode == 'monthly'}}">月利率%</text>
       </view>
       <view class="field">
         <text class="label">提前归还本金</text>
@@ -959,13 +995,13 @@
       </view>
       <text class="section-label inner">本期结息口径</text>
       <view class="segmented two">
-        <text class="{{prepayForm.settlementMode == 'statement' ? 'active' : ''}}" data-form="prepayForm" data-field="settlementMode" data-value="statement" bindtap="setFormValue">已知账单利息</text>
-        <text class="{{prepayForm.settlementMode == 'daily' ? 'active' : ''}}" data-form="prepayForm" data-field="settlementMode" data-value="daily" bindtap="setFormValue">按日估算</text>
+        <text class="{{prepayForm.settlementMode == 'statement' ? 'active' : ''}}" data-form="prepayForm" data-field="settlementMode" data-value="statement" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.settlementMode == 'statement'}}">已知账单利息</text>
+        <text class="{{prepayForm.settlementMode == 'daily' ? 'active' : ''}}" data-form="prepayForm" data-field="settlementMode" data-value="daily" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.settlementMode == 'daily'}}">按日估算</text>
       </view>
       <view class="field" wx:if="{{prepayForm.settlementMode == 'statement'}}">
         <text class="label">账单应计利息</text>
         <input class="input" placeholder-class="input-placeholder" placeholder="从最新结清试算单抄入" type="digit" value="{{prepayForm.settlementInterest}}" data-form="prepayForm" data-field="settlementInterest" bindinput="onInput" />
-        <text class="unit">{{prepayForm.unit == 'wan' ? '万' : '元'}}</text>
+        <text class="unit">元</text>
       </view>
       <block wx:if="{{prepayForm.settlementMode == 'daily'}}">
         <view class="field">
@@ -979,25 +1015,25 @@
           <text class="unit"></text>
         </view>
         <view class="segmented three">
-          <text class="{{prepayForm.dayCount == 'ACT_365F' ? 'active' : ''}}" data-form="prepayForm" data-field="dayCount" data-value="ACT_365F" bindtap="setFormValue">ACT/365F</text>
-          <text class="{{prepayForm.dayCount == 'ACT_360' ? 'active' : ''}}" data-form="prepayForm" data-field="dayCount" data-value="ACT_360" bindtap="setFormValue">ACT/360</text>
-          <text class="{{prepayForm.dayCount == '30_360' ? 'active' : ''}}" data-form="prepayForm" data-field="dayCount" data-value="30_360" bindtap="setFormValue">30/360</text>
+          <text class="{{prepayForm.dayCount == 'ACT_365F' ? 'active' : ''}}" data-form="prepayForm" data-field="dayCount" data-value="ACT_365F" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.dayCount == 'ACT_365F'}}">ACT/365F</text>
+          <text class="{{prepayForm.dayCount == 'ACT_360' ? 'active' : ''}}" data-form="prepayForm" data-field="dayCount" data-value="ACT_360" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.dayCount == 'ACT_360'}}">ACT/360</text>
+          <text class="{{prepayForm.dayCount == '30_360' ? 'active' : ''}}" data-form="prepayForm" data-field="dayCount" data-value="30_360" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.dayCount == '30_360'}}">30/360</text>
         </view>
       </block>
       <text class="section-label inner">违约金与处理方式</text>
       <view class="segmented three">
-        <text class="{{prepayForm.penaltyType == 'fixed' ? 'active' : ''}}" data-form="prepayForm" data-field="penaltyType" data-value="fixed" bindtap="setFormValue">固定金额</text>
-        <text class="{{prepayForm.penaltyType == 'percentOfPrepay' ? 'active' : ''}}" data-form="prepayForm" data-field="penaltyType" data-value="percentOfPrepay" bindtap="setFormValue">提前本金%</text>
-        <text class="{{prepayForm.penaltyType == 'percentOfBalance' ? 'active' : ''}}" data-form="prepayForm" data-field="penaltyType" data-value="percentOfBalance" bindtap="setFormValue">剩余本金%</text>
+        <text class="{{prepayForm.penaltyType == 'fixed' ? 'active' : ''}}" data-form="prepayForm" data-field="penaltyType" data-value="fixed" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.penaltyType == 'fixed'}}">固定金额</text>
+        <text class="{{prepayForm.penaltyType == 'percentOfPrepay' ? 'active' : ''}}" data-form="prepayForm" data-field="penaltyType" data-value="percentOfPrepay" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.penaltyType == 'percentOfPrepay'}}">提前本金%</text>
+        <text class="{{prepayForm.penaltyType == 'percentOfBalance' ? 'active' : ''}}" data-form="prepayForm" data-field="penaltyType" data-value="percentOfBalance" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.penaltyType == 'percentOfBalance'}}">剩余本金%</text>
       </view>
       <view class="field">
         <text class="label">{{prepayForm.penaltyType == 'fixed' ? '违约金额' : '违约金比例'}}</text>
         <input class="input" placeholder-class="input-placeholder" placeholder="确认没有请填 0；未核对留空" type="digit" value="{{prepayForm.penaltyValue}}" data-form="prepayForm" data-field="penaltyValue" bindinput="onInput" />
-        <text class="unit">{{prepayForm.penaltyType == 'fixed' ? (prepayForm.unit == 'wan' ? '万' : '元') : '%'}}</text>
+        <text class="unit">{{prepayForm.penaltyType == 'fixed' ? '元' : '%'}}</text>
       </view>
       <view class="segmented two">
-        <text class="{{prepayForm.reduceMode == 'term' ? 'active' : ''}}" data-form="prepayForm" data-field="reduceMode" data-value="term" bindtap="setFormValue">缩短期限</text>
-        <text class="{{prepayForm.reduceMode == 'payment' ? 'active' : ''}}" data-form="prepayForm" data-field="reduceMode" data-value="payment" bindtap="setFormValue">降低月供</text>
+        <text class="{{prepayForm.reduceMode == 'term' ? 'active' : ''}}" data-form="prepayForm" data-field="reduceMode" data-value="term" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.reduceMode == 'term'}}">缩短期限</text>
+        <text class="{{prepayForm.reduceMode == 'payment' ? 'active' : ''}}" data-form="prepayForm" data-field="reduceMode" data-value="payment" bindtap="setFormValue" aria-role="button" aria-selected="{{prepayForm.reduceMode == 'payment'}}">降低月供</text>
       </view>
       <view class="{{prepayResult.errorLevel == 'error' ? 'form-error' : 'form-hint'}}" wx:if="{{prepayResult.error}}">{{prepayResult.error}}</view>
       <view class="result-block">
@@ -1006,16 +1042,16 @@
           <text class="result-summary-text">{{prepayResult.summaryText}}</text>
         </view>
         <text class="field-hint" wx:if="{{prepayResult.scopeText}}">{{prepayResult.scopeText}}</text>
-        <view class="result-actions" wx:if="{{prepayResult.valid}}"><button class="result-copy-btn" bindtap="copySummary">复制结果</button></view>
+        <view class="result-actions" wx:if="{{prepayResult.valid}}"><text class="result-unit-note">金额单位：元</text><button class="result-copy-btn" bindtap="copySummary">复制结果</button></view>
         <view class="result-grid">
+          <view class="metric main"><text>本次结算预计支付</text><text>{{prepayResult.settlementTotal}}</text></view>
           <view class="metric"><text>当前剩余本金</text><text>{{prepayResult.remainingBalance}}</text></view>
           <view class="metric"><text>提前还后本金</text><text>{{prepayResult.afterPrepayBalance}}</text></view>
           <view class="metric"><text>本期应计利息</text><text>{{prepayResult.accruedInterest}}</text></view>
-          <view class="metric main"><text>本次结算预计支付</text><text>{{prepayResult.settlementTotal}}</text></view>
-          <view class="metric"><text>预计省后续利息</text><text>{{prepayResult.futureInterestSaved}}</text></view>
           <view class="metric"><text>违约金</text><text>{{prepayResult.penalty}}</text></view>
           <view class="metric main"><text>{{prepayResult.netSavedLabel}}</text><text class="{{prepayResult.netSavedNegative ? 'negative' : ''}}">{{prepayResult.penaltyKnown ? prepayResult.netFutureInterestSaved : prepayResult.futureInterestSaved}}</text></view>
-          <view class="metric"><text>新剩余期数</text><text>{{prepayResult.newRemainingMonths}}期</text></view>
+          <view class="metric" wx:if="{{prepayResult.penaltyKnown}}"><text>预计省后续利息</text><text>{{prepayResult.futureInterestSaved}}</text></view>
+          <view class="metric"><text>新剩余期数</text><text>{{prepayResult.newRemainingMonths}}{{prepayResult.valid ? '期' : ''}}</text></view>
           <view class="metric"><text>原月供</text><text>{{prepayResult.oldMonthlyPayment}}</text></view>
           <view class="metric"><text>新月供</text><text>{{prepayResult.newMonthlyPayment}}</text></view>
         </view>
@@ -1031,8 +1067,8 @@
       <text class="unit">{{lprForm.unit == 'wan' ? '万' : '元'}}</text>
     </view>
     <view class="segmented two">
-      <text class="{{lprForm.unit == 'yuan' ? 'active' : ''}}" data-form="lprForm" data-field="unit" data-value="yuan" bindtap="setFormValue">按元</text>
-      <text class="{{lprForm.unit == 'wan' ? 'active' : ''}}" data-form="lprForm" data-field="unit" data-value="wan" bindtap="setFormValue">按万</text>
+      <text class="{{lprForm.unit == 'yuan' ? 'active' : ''}}" data-form="lprForm" data-field="unit" data-value="yuan" bindtap="setFormValue" aria-role="button" aria-selected="{{lprForm.unit == 'yuan'}}">按元</text>
+      <text class="{{lprForm.unit == 'wan' ? 'active' : ''}}" data-form="lprForm" data-field="unit" data-value="wan" bindtap="setFormValue" aria-role="button" aria-selected="{{lprForm.unit == 'wan'}}">按万</text>
     </view>
     <view class="field">
       <text class="label">还款期数</text>
@@ -1040,8 +1076,8 @@
       <text class="unit">期</text>
     </view>
     <view class="segmented two">
-      <text class="{{lprForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="lprForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue">等额本息</text>
-      <text class="{{lprForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="lprForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue">等额本金</text>
+      <text class="{{lprForm.method == 'equalInstallment' ? 'active' : ''}}" data-form="lprForm" data-field="method" data-value="equalInstallment" bindtap="setFormValue" aria-role="button" aria-selected="{{lprForm.method == 'equalInstallment'}}">等额本息</text>
+      <text class="{{lprForm.method == 'equalPrincipal' ? 'active' : ''}}" data-form="lprForm" data-field="method" data-value="equalPrincipal" bindtap="setFormValue" aria-role="button" aria-selected="{{lprForm.method == 'equalPrincipal'}}">等额本金</text>
     </view>
     <view class="field">
       <text class="label">合同当前 5 年期 LPR</text>
@@ -1070,13 +1106,13 @@
         <text class="result-summary-label">一句话结论</text>
         <text class="result-summary-text">{{lprResult.summaryText}}</text>
       </view>
-      <view class="result-actions" wx:if="{{lprResult.valid}}"><button class="result-copy-btn" bindtap="copySummary">复制结果</button></view>
+      <view class="result-actions" wx:if="{{lprResult.valid}}"><text class="result-unit-note">金额单位：元</text><button class="result-copy-btn" bindtap="copySummary">复制结果</button></view>
       <view class="result-grid">
         <view class="metric"><text>当前情景利率</text><text>{{lprResult.initialRate}}</text></view>
         <view class="metric"><text>重定价后利率</text><text>{{lprResult.scenarioRate}}</text></view>
         <view class="metric"><text>首期还款</text><text>{{lprResult.firstPayment}}</text></view>
         <view class="metric"><text>重定价当期还款</text><text>{{lprResult.repricePayment}}</text></view>
-        <view class="metric main"><text>重定价当期变化</text><text>{{lprResult.paymentChange}}</text></view>
+        <view class="metric main"><text>重定价当期变化（较原利率）</text><text>{{lprResult.paymentChange}}</text></view>
         <view class="metric"><text>总利息</text><text>{{lprResult.totalInterest}}</text></view>
       </view>
     </view>
@@ -1094,11 +1130,13 @@
         <button class="schedule-action export" bindtap="exportSchedulePdf">导出PDF</button>
       </view>
     </view>
+    <text class="schedule-truncate-note">分享只转发小程序，不带你的测算数据；明细请导出 PDF 后转发。</text>
+    <text class="schedule-truncate-note" wx:if="{{activeTool == 'prepay'}}">{{prepayForm.mode == 'exact' ? '期序从提前还款后的下一期算起；首期年月请选提前还款后的下一个还款月' : '期序按原合同计；首期年月请选原贷款第 1 期'}}</text>
     <text class="schedule-truncate-note" wx:if="{{scheduleTruncated}}">页面仅展示前 12 期，完整明细请导出 PDF</text>
     <scroll-view class="table-scroll" scroll-x>
       <view class="table-inner">
         <view class="table-head">
-          <text class="table-cell first">月份</text><text class="table-cell amount">还款</text><text class="table-cell amount">本金</text><text class="table-cell amount">利息</text><text class="table-cell amount">余额</text>
+          <text class="table-cell first">{{scheduleStartYm ? '月份' : '期数'}}</text><text class="table-cell amount">还款</text><text class="table-cell amount">本金</text><text class="table-cell amount">利息</text><text class="table-cell amount">余额</text>
         </view>
         <view class="table-row" wx:for="{{activeScheduleDisplay}}" wx:key="month">
           <text class="table-cell first">{{item.label}}</text>

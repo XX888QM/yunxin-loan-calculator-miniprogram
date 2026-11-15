@@ -2,6 +2,8 @@ var MAX_MONTHS = 600
 var ZERO_RATE = 1e-10
 var MONEY_SCALE = 100
 var MAX_IRR_RATE = 1048576
+var MAX_ACCRUAL_DAYS = 62
+var MAX_ANNUAL_EFFECTIVE_RATE = 100
 
 function toNumber(value, fallback) {
   if (fallback === undefined) fallback = 0
@@ -20,17 +22,24 @@ function isZeroRate(rate) {
   return Math.abs(rate) < ZERO_RATE
 }
 
+// 按十进制字符串移位（1.005 -> "1.005e2"），避免乘法的二进制误差让 x.xx5 少进位；
+// 已是指数形式的数（如 1e-7、1e+21）把位移加到原指数上。
+function shiftDecimal(value, digits) {
+  var parts = String(value).split('e')
+  return Number(parts[0] + 'e' + (Number(parts[1] || 0) + digits))
+}
+
 function round(value, digits) {
   if (digits === undefined) digits = 2
   value = toNumber(value)
   var scale = Math.pow(10, digits)
   var sign = value < 0 ? -1 : 1
-  var rounded = sign * Math.round((Math.abs(value) + Number.EPSILON) * scale) / scale
+  var rounded = sign * Math.round(shiftDecimal(Math.abs(value), digits)) / scale
   return rounded === 0 ? 0 : rounded
 }
 
 function toCents(value) {
-  return Math.round((nonNegative(value) + Number.EPSILON) * MONEY_SCALE)
+  return Math.round(shiftDecimal(nonNegative(value), 2))
 }
 
 function fromCents(value) {
@@ -115,7 +124,7 @@ function calcEqualInstallment(principal, annualRatePercent, months) {
   var r = monthlyRateFromAnnual(annualRatePercent)
   var theoreticalPayment = isZeroRate(r)
     ? principal / months
-    : principal * r * Math.pow(1 + r, months) / (Math.pow(1 + r, months) - 1)
+    : principal * r / (1 - Math.pow(1 + r, -months))
   var paymentCents = toCents(theoreticalPayment)
   var balanceCents = principalCents
   var schedule = []
@@ -216,14 +225,26 @@ function normalizeCashflows(cashflows) {
   })
 }
 
-function solveMonthlyRateFromCashflows(principal, cashflows) {
+// 现金流里出现负数、非数字或无穷大时直接拒绝，不能静默夹成 0 后照常反推。
+function hasInvalidCashflowItem(cashflows) {
+  if (!Array.isArray(cashflows)) return false
+  return cashflows.some(function (value) {
+    var n = toNumber(value, NaN)
+    return !Number.isFinite(n) || n < 0
+  })
+}
+
+// options.roundingToleranceCents：总还款比本金少不超过该分数时，视为按分舍入的 0 息（缺省 0，与旧版一致）。
+function solveMonthlyRateFromCashflows(principal, cashflows, options) {
   principal = nonNegative(principal)
+  var hasInvalidItem = hasInvalidCashflowItem(cashflows)
   cashflows = normalizeCashflows(cashflows)
+  var roundingToleranceCents = nonNegative(options && options.roundingToleranceCents)
 
   if (principal <= 0) {
     return { valid: false, rate: 0, zeroRate: false, error: 'invalidPrincipal' }
   }
-  if (!cashflows.length || !cashflows.some(function (value) { return value > 0 })) {
+  if (hasInvalidItem || !cashflows.length || !cashflows.some(function (value) { return value > 0 })) {
     return { valid: false, rate: 0, zeroRate: false, error: 'invalidCashflow' }
   }
 
@@ -231,6 +252,11 @@ function solveMonthlyRateFromCashflows(principal, cashflows) {
   var zeroTolerance = Math.max(1e-8, principal * 1e-12)
   if (Math.abs(total - principal) <= zeroTolerance) {
     return { valid: true, rate: 0, zeroRate: true, error: '' }
+  }
+  // 只有调用方明确给了容差才进这个分支，并按原始差额比较，缺省时与旧版完全一致。
+  if (roundingToleranceCents > 0 && total < principal &&
+    principal - total <= roundingToleranceCents / MONEY_SCALE + zeroTolerance) {
+    return { valid: true, rate: 0, zeroRate: true, roundingShortfall: true, error: '' }
   }
   if (total < principal) {
     return { valid: false, rate: 0, zeroRate: false, error: 'insufficientCashflow' }
@@ -294,16 +320,18 @@ function calcActualRate(principal, monthlyPayment, months, claimedMonthlyRatePer
   options = options || {}
 
   var cashflows = Array.isArray(options.cashflows)
-    ? normalizeCashflows(options.cashflows)
+    ? (hasInvalidCashflowItem(options.cashflows) ? [] : normalizeCashflows(options.cashflows))
     : paymentCashflows(monthlyPayment, months, options.balloon)
   if (Array.isArray(options.cashflows) && cashflows.length) months = cashflows.length
 
-  var baseSolved = solveMonthlyRateFromCashflows(principal, cashflows)
+  // 标注月供按分舍入（如 0 息 120000/36 = 3333.33），每期最多差 1 分，不能因此判成现金流不足。
+  var solveOptions = { roundingToleranceCents: cashflows.length }
+  var baseSolved = solveMonthlyRateFromCashflows(principal, cashflows, solveOptions)
   var invalidNetPrincipal = upfrontFee > 0 && upfrontFee >= principal
   var feeSolved = invalidNetPrincipal
     ? { valid: false, rate: 0, error: 'invalidNetPrincipal' }
     : (upfrontFee > 0
-      ? solveMonthlyRateFromCashflows(principal - upfrontFee, cashflows)
+      ? solveMonthlyRateFromCashflows(principal - upfrontFee, cashflows, solveOptions)
       : baseSolved)
 
   var monthlyRate = baseSolved.valid ? baseSolved.rate : 0
@@ -312,10 +340,13 @@ function calcActualRate(principal, monthlyPayment, months, claimedMonthlyRatePer
   var claimedMonthlyRate = nonNegative(claimedMonthlyRatePercent) / 100
   var totalPaymentCents = toCents(cashflows.reduce(function (sum, value) { return sum + value }, 0))
   var totalInterestCents = Math.max(0, totalPaymentCents - toCents(principal))
-  var valid = baseSolved.valid && feeSolved.valid && !invalidNetPrincipal
+  // 复利年化超过 10000%（与本机历史白名单上限一致）基本是本金/还款单位填错，不给出离谱数值。
+  var rateTooHigh = (baseSolved.valid && annualEffectiveRate(monthlyRate) > MAX_ANNUAL_EFFECTIVE_RATE) ||
+    (feeSolved.valid && annualEffectiveRate(feeAdjustedMonthlyRate) > MAX_ANNUAL_EFFECTIVE_RATE)
+  var valid = baseSolved.valid && feeSolved.valid && !invalidNetPrincipal && !rateTooHigh
   var error = invalidNetPrincipal
     ? 'invalidNetPrincipal'
-    : (!baseSolved.valid ? baseSolved.error : (!feeSolved.valid ? feeSolved.error : ''))
+    : (!baseSolved.valid ? baseSolved.error : (!feeSolved.valid ? feeSolved.error : (rateTooHigh ? 'rateTooHigh' : '')))
 
   return {
     valid: valid,
@@ -347,12 +378,13 @@ function calcFlatMonthly(principal, monthlyFlatRatePercent, months) {
   var flatMonthlyRate = nonNegative(monthlyFlatRatePercent) / 100
   var totalInterestCents = toCents(principal * flatMonthlyRate * months)
   var totalPaymentCents = principalCents + totalInterestCents
+  // 与等额本金同样按累计目标分摊：每期偏差不超过 1 分，末期不会被 (n-1) 期舍入误差压成负数。
   var monthlyPaymentCents = Math.round(totalPaymentCents / months)
   var cashflows = []
   for (var i = 1; i <= months; i += 1) {
-    cashflows.push(i === months
-      ? moneyFromCents(totalPaymentCents - monthlyPaymentCents * (months - 1))
-      : moneyFromCents(monthlyPaymentCents))
+    cashflows.push(moneyFromCents(
+      Math.round(totalPaymentCents * i / months) - Math.round(totalPaymentCents * (i - 1) / months)
+    ))
   }
   var solved = solveMonthlyRateFromCashflows(principal, cashflows)
   var actualMonthlyRate = solved.valid ? solved.rate : 0
@@ -400,8 +432,10 @@ function calcCompositeLoan(commercialPrincipal, commercialRate, fundPrincipal, f
   )
 }
 
-function resultPaymentCents(result, method) {
-  return toCents(method === 'equalPrincipal' ? result.firstPayment : result.monthlyPayment)
+function maxSchedulePaymentCents(result) {
+  return result.schedule.reduce(function (max, row) {
+    return Math.max(max, toCents(row.payment))
+  }, 0)
 }
 
 function calcAffordableLoan(monthlyBudget, annualRatePercent, months, method) {
@@ -415,27 +449,24 @@ function calcAffordableLoan(monthlyBudget, annualRatePercent, months, method) {
   } else {
     principal = isZeroRate(r)
       ? monthlyBudget * months
-      : monthlyBudget * (Math.pow(1 + r, months) - 1) / (r * Math.pow(1 + r, months))
+      : monthlyBudget * (1 - Math.pow(1 + r, -months)) / r
   }
 
-  var principalCents = toCents(principal)
+  // 0 利率有精确解，直接按整数分相乘；正利率闭式解加微小容差后向下取整到分（防浮点乘积偏小丢 1 分），
+  // 再按整张明细的最大一期（含末期分币补差）回退，保证每期都不超过预算。
+  var principalCents = isZeroRate(r)
+    ? toCents(monthlyBudget) * months
+    : Math.max(0, Math.floor(principal * MONEY_SCALE + 1e-6))
   var targetMethod = method === 'equalPrincipal' ? 'equalPrincipal' : 'equalInstallment'
   var result = calculateByMethod(moneyFromCents(principalCents), annualRatePercent, months, targetMethod)
   var budgetCents = toCents(monthlyBudget)
   var guard = 0
 
-  while (principalCents > 0 && resultPaymentCents(result, targetMethod) > budgetCents && guard < 10000) {
+  // 月供只够付息的计划本身不可靠（页面会拦截），逐分回退无意义，直接停止。
+  while (principalCents > 0 && !result.hasForcedMinimumPrincipal &&
+    maxSchedulePaymentCents(result) > budgetCents && guard < 10000) {
     principalCents -= 1
     result = calculateByMethod(moneyFromCents(principalCents), annualRatePercent, months, targetMethod)
-    guard += 1
-  }
-
-  guard = 0
-  while (guard < 10000) {
-    var next = calculateByMethod(moneyFromCents(principalCents + 1), annualRatePercent, months, targetMethod)
-    if (resultPaymentCents(next, targetMethod) > budgetCents) break
-    principalCents += 1
-    result = next
     guard += 1
   }
 
@@ -567,6 +598,8 @@ function hasExplicitValue(value) {
 function reliableEqualInstallmentSchedule(result) {
   var rows = result.schedule || []
   if (!Number.isFinite(result.monthlyPayment) || !rows.length || result.hasForcedMinimumPrincipal) return false
+  // 分币合计超过 2^53 后整数入账不再精确，明细合计与本金对不上。
+  if (!(sumScheduleCents(rows, 'payment') <= Number.MAX_SAFE_INTEGER)) return false
   for (var i = 0; i < rows.length - 1; i += 1) {
     if (!Number.isFinite(rows[i].payment) || rows[i].balance <= 0 || rows[i].principal <= 0) return false
   }
@@ -668,7 +701,10 @@ function calcPrepayment(principal, annualRatePercent, months, paidMonths, prepay
         : calcFixedPrincipalSchedule(afterPrepayBalance, base.monthlyRate, nextPrincipal, remainingMonths)
     }
   } else if (reduceMode === 'payment') {
-    newSchedule = calcEqualInstallment(afterPrepayBalance, annualRatePercent, remainingMonths).schedule
+    var newPlan = calcEqualInstallment(afterPrepayBalance, annualRatePercent, remainingMonths)
+    // 余额很小、期数很长时新月供只够付息，1 分本金钳制的计划会高估省息。
+    if (strict && !reliableEqualInstallmentSchedule(newPlan)) return invalidCalculation('unreliableSchedule')
+    newSchedule = newPlan.schedule
   } else {
     newSchedule = calcFixedPaymentSchedule(afterPrepayBalance, plan.monthlyRate, plan.monthlyPayment, remainingMonths, {
       forceFinalBalance: !strict
@@ -761,11 +797,15 @@ function calcComprehensiveFinancing(options) {
   if (!Number.isFinite(rawBalloon) || rawBalloon < 0 || rawBalloon > rawPrincipal) {
     return invalidCalculation('invalidBalloonAmount')
   }
+  // 尾款只能配等额本息（即尾款贷），不能把指定的等额本金/先息后本静默改成尾款贷。
+  if (toCents(rawBalloon) > 0 && method !== 'balloon' && method !== 'equalInstallment') {
+    return invalidCalculation('balloonMethodConflict')
+  }
 
   var principalCents = toCents(rawPrincipal)
   var principal = moneyFromCents(principalCents)
   var annualRate = rawAnnualRate
-  var months = Math.round(options.months)
+  var months = Math.round(explicitNumber(options.months, NaN))
   var upfrontFeeCents = toCents(rawUpfrontFee)
   var periodicFeeCents = toCents(rawPeriodicFee)
   var purposeFundingCents = toCents(rawPurposeFunding)
@@ -875,6 +915,10 @@ function optionNumber(options, names, fallback) {
 // 车贷落地价：落地价与融资成本分开，避免把首付或贷款本金重复计入成本。
 function calcCarLandedCost(options) {
   options = options || {}
+  // 链式传入的融资结果本身无效时，不能把缺失字段当 0 静默按全款计算。
+  if (options.financing && options.financing.valid === false) {
+    return invalidCalculation(options.financing.error || 'invalidFinancing')
+  }
   var financing = options.financing || {}
   var vehiclePrice = optionNumber(options, ['vehiclePrice', 'carPrice'], NaN)
   var discount = optionNumber(options, ['discount'], 0)
@@ -1054,7 +1098,7 @@ function calcRatePathSchedule(options) {
     return invalidCalculation('unsupportedMethod')
   }
 
-  var months = Math.round(options.months)
+  var months = Math.round(explicitNumber(options.months, NaN))
   var principalCents = toCents(rawPrincipal)
   if (principalCents <= 0) return invalidCalculation('invalidPrincipal')
   var pathResult = normalizeRatePath(options, months)
@@ -1088,8 +1132,7 @@ function calcRatePathSchedule(options) {
         var remainingMonths = months - month + 1
         var theoreticalPayment = isZeroRate(monthlyRate)
           ? moneyFromCents(balanceCents) / remainingMonths
-          : moneyFromCents(balanceCents) * monthlyRate * Math.pow(1 + monthlyRate, remainingMonths) /
-            (Math.pow(1 + monthlyRate, remainingMonths) - 1)
+          : moneyFromCents(balanceCents) * monthlyRate / (1 - Math.pow(1 + monthlyRate, -remainingMonths))
         paymentCents = toCents(theoreticalPayment)
       }
 
@@ -1188,6 +1231,9 @@ function accrualInfo(balanceCents, annualRate, options) {
   var days = dayCount === '30_360'
     ? thirty360Days(start, end)
     : Math.round((end.utc - start.utc) / 86400000)
+  // 超过约两个月说明计息区间跨了多个还款周期（逾期/跳期或日期选错），不能按单期结息估算。
+  // 上限取 62 天，给宽限期、节假日顺延留余量；如需精确到下一还款日，再按合同还款日判断。
+  if (days > MAX_ACCRUAL_DAYS) return { valid: false, error: 'accrualPeriodTooLong' }
   var denominator = dayCount === 'ACT_360' || dayCount === '30_360' ? 360 : 365
   var interest = moneyFromCents(balanceCents) * annualRate / 100 * days / denominator
   return {
@@ -1218,12 +1264,24 @@ function penaltyCentsForPrepayment(balanceCents, prepayCents, options) {
   return { valid: false, error: 'invalidPenaltyType' }
 }
 
+// 本期剩余比例 = 1 − 已结应计利息 ÷（提前还款前余额 × 月利率），夹在 0..1；零利率时无需拆分。
+function firstPeriodRemainingRatio(accruedInterestCents, balanceCents, monthlyRate) {
+  var fullPeriodInterestCents = balanceCents * monthlyRate
+  if (!(fullPeriodInterestCents > 0)) return 1
+  return Math.max(0, 1 - accruedInterestCents / fullPeriodInterestCents)
+}
+
 function scheduleIsPaidOff(schedule) {
   return schedule.length > 0 && toCents(schedule[schedule.length - 1].balance) === 0
 }
 
 function exactBaseSchedule(balance, annualRate, months, method, options) {
   var rate = monthlyRateFromAnnual(annualRate)
+  var standard = method === 'equalPrincipal'
+    ? calcEqualPrincipal(balance, annualRate, months)
+    : calcEqualInstallment(balance, annualRate, months)
+  // 按分标注的自定义月供/每期本金会留下几分尾差，与快速估算同一上限由末期吸收；超过上限才算月供不足。
+  var tailLimit = prepaymentRoundingTailLimit(standard, months, true)
   if (method === 'equalPrincipal') {
     if (hasExplicitValue(options.principalPayment)) {
       var principalPayment = explicitNumber(options.principalPayment, NaN)
@@ -1231,11 +1289,12 @@ function exactBaseSchedule(balance, annualRate, months, method, options) {
       var fixedPrincipal = calcFixedPrincipalSchedule(balance, rate, principalPayment, months, {
         forceFinalBalance: false
       })
+      settleRoundingBalance(fixedPrincipal, tailLimit)
       if (!scheduleIsPaidOff(fixedPrincipal)) return { valid: false, error: 'paymentInsufficient' }
       if (fixedPrincipal.length !== months) return { valid: false, error: 'paymentTermMismatch' }
       return { valid: true, schedule: fixedPrincipal }
     }
-    return { valid: true, schedule: calcEqualPrincipal(balance, annualRate, months).schedule }
+    return { valid: true, schedule: standard.schedule }
   }
 
   if (hasExplicitValue(options.monthlyPayment)) {
@@ -1244,11 +1303,12 @@ function exactBaseSchedule(balance, annualRate, months, method, options) {
     var fixedPayment = calcFixedPaymentSchedule(balance, rate, payment, months, {
       forceFinalBalance: false
     })
+    settleRoundingBalance(fixedPayment, tailLimit)
     if (!scheduleIsPaidOff(fixedPayment)) return { valid: false, error: 'paymentInsufficient' }
     if (fixedPayment.length !== months) return { valid: false, error: 'paymentTermMismatch' }
     return { valid: true, schedule: fixedPayment }
   }
-  return { valid: true, schedule: calcEqualInstallment(balance, annualRate, months).schedule }
+  return { valid: true, schedule: standard.schedule }
 }
 
 // 账单结息 + 后续固定利率计划估算。首版只支持正常等额本息或等额本金。
@@ -1312,16 +1372,25 @@ function calcExactPrepayment(options) {
 
   var oldSchedule = base.schedule
   var oldRemainingMonths = oldSchedule.length
-  var oldRemainingInterestCents = sumScheduleCents(oldSchedule, 'interest')
+  // 应计利息已按全部余额结到提前还款日；新旧计划首期都只保留本期剩余部分，
+  // 后续计划利息从提前还款日起比较，同一期不重复计息。
+  var remainingRatio = firstPeriodRemainingRatio(accrued.interestCents, balanceCents, monthlyRateFromAnnual(rawAnnualRate))
+  var oldFirstInterestCents = toCents(oldSchedule[0].interest)
+  var oldRemainingInterestCents = sumScheduleCents(oldSchedule, 'interest') - oldFirstInterestCents +
+    Math.round(oldFirstInterestCents * remainingRatio)
   var afterPrepayCents = balanceCents - prepayCents
   var afterPrepayBalance = moneyFromCents(afterPrepayCents)
   var newSchedule = []
 
   if (afterPrepayCents > 0) {
     if (reduceMode === 'payment') {
-      newSchedule = method === 'equalPrincipal'
-        ? calcEqualPrincipal(afterPrepayBalance, rawAnnualRate, oldRemainingMonths).schedule
-        : calcEqualInstallment(afterPrepayBalance, rawAnnualRate, oldRemainingMonths).schedule
+      var newPlan = method === 'equalPrincipal'
+        ? calcEqualPrincipal(afterPrepayBalance, rawAnnualRate, oldRemainingMonths)
+        : calcEqualInstallment(afterPrepayBalance, rawAnnualRate, oldRemainingMonths)
+      if (method === 'equalInstallment' && !reliableEqualInstallmentSchedule(newPlan)) {
+        return invalidCalculation('unreliableSchedule')
+      }
+      newSchedule = newPlan.schedule
     } else if (method === 'equalPrincipal') {
       newSchedule = calcFixedPrincipalSchedule(
         afterPrepayBalance,
@@ -1339,9 +1408,22 @@ function calcExactPrepayment(options) {
         { forceFinalBalance: false }
       )
     }
+    // 缩短期限沿用原计划首期月供/本金；原计划末期的分币补差同样由新计划末期吸收。
+    settleRoundingBalance(newSchedule, prepaymentRoundingTailLimit({
+      monthlyPayment: oldSchedule[0].payment,
+      lastPayment: oldSchedule[oldSchedule.length - 1].payment
+    }, oldRemainingMonths, true))
     if (!scheduleIsPaidOff(newSchedule)) return invalidCalculation('paymentInsufficient')
   }
 
+  // 新月供按整期展示；明细首期只收提前还款日之后的剩余利息。
+  var newMonthlyPayment = newSchedule[0] ? newSchedule[0].payment : 0
+  if (newSchedule.length) {
+    var newFirst = newSchedule[0]
+    var newFirstInterestCents = Math.round(toCents(newFirst.interest) * remainingRatio)
+    newFirst.payment = moneyFromCents(toCents(newFirst.principal) + newFirstInterestCents)
+    newFirst.interest = moneyFromCents(newFirstInterestCents)
+  }
   var newRemainingInterestCents = sumScheduleCents(newSchedule, 'interest')
   var interestSavedCents = Math.max(0, oldRemainingInterestCents - newRemainingInterestCents)
   var settlementTotalCents = prepayCents + accrued.interestCents + penalty.cents
@@ -1376,7 +1458,7 @@ function calcExactPrepayment(options) {
     oldRemainingMonths: oldRemainingMonths,
     newRemainingMonths: newSchedule.length,
     oldMonthlyPayment: oldSchedule[0] ? oldSchedule[0].payment : 0,
-    newMonthlyPayment: newSchedule[0] ? newSchedule[0].payment : 0,
+    newMonthlyPayment: newMonthlyPayment,
     schedule: newSchedule
   }
 }

@@ -2,41 +2,48 @@
 
 中文 | [English](#car-loan-and-mortgage-calculator-wechat-mini-program)
 
+小程序名称：**云鑫真实贷款计算器**（导航栏、分享标题和 PDF 抬头统一用这个名字）。
+
 原生微信小程序，无第三方依赖。面向车贷、房贷和还款计划核算场景，所有计算在本地完成，不提供贷款申请、放款或金融撮合服务。
 
 ## 功能
 
 - 贷款类型：车贷 / 房贷
 - 还款方式：等额本息、等额本金、先息后本
-- 首页提供四步“贷款报价体检”：选用途 → 填本金和期数 → 填还款/费用 → 看折算资金成本与签约前核对项
+- 首页提供四步“贷款报价体检”：选用途 → 填本金和期数 → 填还款/费用 → 看折算资金成本与签约前核对项；还款结构支持等额月供、等额本金（填首月还款，首期不是整月计息时改填第 2 期）、含尾款、先息后本
+- 第 2、3 步离开的报价，再从任一报价体检入口回来会接着填（首页按钮显示“继续未完成的报价”）；点另一用途的首页卡片会先确认，确认后才清空并新建
 - 车贷工具：算月供、折算利率、平息换算、尾款贷、全款 vs 分期落地总价
 - 房贷工具：算月供、组合贷、反推本金、提前还款、LPR 手动情景
 - 快捷期数：车贷 12/24/36/48/60 期；房贷 5/10/20/30 年
-- 金额单位：元 / 万；切换单位或贷款类型时保持实际金额不变
-- 普通贷款利率支持年化% / 月利率%，平息工具单独使用平息月费率/年费率
-- 支持车价或房价减首付模式，首付比例可快速选择 20/30/40/50%
+- 金额单位：元 / 万；切换单位或贷款类型时保持实际金额不变；月供/月供预算、账单应计利息、账单模式固定违约金和落地总价各项永远按元；结果一律按元显示（结果区标注“金额单位：元”）
+- 普通贷款利率支持年化% / 月利率%，切换口径时自动换算已填利率（年化 ÷ 12 ↔ 月利率 × 12），实际利率不变；平息工具单独使用平息月费率/年费率
+- 支持车价或房价减首付模式，首付比例快捷档位：车贷 20/30/40/50%，房贷 15/20/25/30%
+- 再点已选中的贷款类型不做任何事；车贷/房贷切换时，算月供期数是旧类型默认值或超过新类型上限才换成新类型默认期数
 - 还款明细按“分”入账，汇总金额与逐期明细严格一致
 - 折算利率支持等额月供、尾款贷和先息后本现金流
 - “只知总利息”仅按等额月供折算，不用于尾款贷或先息后本
-- 支持前置费用摊入，展示含费月利率、含费名义年化、含费复利年化及总融资成本
+- 支持前置费用摊入，展示含费月利率、含费名义年化、含费复利年化及总融资成本；对外标注利率填 0 时不算倍数，所有倍数固定两位小数
 - 平息换算同时展示折算月利率、名义年化和复利年化
 - 提前还款支持等额本息、等额本金、比例/固定违约金，以及可选的当前剩余本金
-- 提前还款分“快速估算”和“账单/按日估算”：后者可录入剩余本金、账单应计利息，或按 ACT/365F、ACT/360、30/360 估算应计利息
-- 快速提前还款会拦截已还满期、余额超过原本金和提前还款超出剩余本金；账单余额与推算不同时，按当前余额、利率和剩余期数重建计划估算，以银行账单为准
-- 报价体检会把前置费用、每期费用、尾款一起放入现金流；费用未确认时只给已录入项目的下限，不能加入横向对比
-- 报价可手动临时加入对比，最多 3 份；只应比较同一用途且费用已确认的报价，不自动给出“哪份更划算”的结论
-- 车贷落地总价会分开显示全款价、分期价、优惠、税费、保险、上牌、必选装，以及前置费用是现金另付还是从放款中代扣
+- 提前还款分“快速估算”和“账单/按日估算”：后者可录入剩余本金、账单应计利息，或按 ACT/365F、ACT/360、30/360 估算应计利息；计息区间超过 62 天会被拒绝
+- 快速提前还款会拦截已还满期、余额超过原本金和提前还款超出剩余本金；账单余额与推算不同时，按当前余额、利率和剩余期数重建计划估算，以最新还款计划和结清试算单为准
+- 违约金比例范围 0–100%；账单模式固定违约金不能超过提前归还本金；违约金留空时显示“未核对”，不当作 0 元
+- 报价体检会把前置费用、每期费用、尾款一起放入现金流；费用状态为“未核对”（默认），或选了“有费用”但前置费用、每期费用没有都填（没有请填 0）时，只给已录入项目的下限，不能加入横向对比
+- 报价结果同时显示复利年化和单利年化（月利率 × 12），以及已录入成本合计、单项最高已录入支出、最高每期还款和末期还款
+- 报价可手动临时加入对比，最多 3 份；只应比较同一用途且费用已确认的报价，不自动给出“哪份更划算”的结论；切换用途时另一用途的对比暂存不丢
+- 车贷落地总价会分开显示全款价、分期价、优惠、税费、保险、上牌、必选装，以及前置费用是现金另付还是从放款中代扣；分期方案的优惠、保险、必选装/礼包与全款不同时可单独填写，留空表示与全款相同
 - LPR 情景由用户手动填写合同加点、重定价期和假设 LPR；不联网查询实时 LPR
-- 支持手动保存最多 30 份报价体检记录到本机；不保存姓名、手机号、证件号等身份信息
+- 支持手动保存最多 30 份报价体检记录到本机；已满 30 份再保存新报告会先确认删除最早一份；打开历史报告后再保存会覆盖原记录并置顶（只点已选中的选项或改了又改回不算改过）；不保存姓名、手机号、证件号等身份信息
 - 历史记录读取失败、损坏或版本不兼容时，禁止保存或删除单条以避免覆盖原数据
 - 可读取但损坏或不兼容的历史可在记录页确认清空后重新保存；读取失败时保留原数据
-- 支持还款明细和报价体检报告的本地 PDF 导出，以及自愿分享
+- 支持还款明细和报价体检报告的本地 PDF 导出，以及自愿分享：明细 PDF 首页带测算摘要，报价 PDF 带“输入参数”一节；分享只转发小程序，不带测算数据；聊天分享卡片用 5:4 封面
 - 历史页可经确认清理本机导出的 PDF；清理前应完成分享或另存
 - 首页底部显示当前小程序版本号
-- 页面明细默认展示前 12 期，完整明细导出 PDF；结果区提供一句话结论与复制
+- 页面明细默认展示前 12 期，完整明细导出 PDF；列宽按各列内容计算，百万级余额在常见手机宽度内不用滑动，位数再多时表格可横向滑动；没设首期年月时第一列为“期数”，设了为“月份”；结果区提供一句话结论与复制
+- 新版本在后台下载好后提示重启小程序
 - 各工具提供场景说明与一键示例；首付/尾款比例即时显示约合金额
 - 空着未填为灰色提示，真填错才红色报错
-- 必填项、期数、首付、尾款和前置费用均进行显式校验，不再静默改写关键输入
+- 必填项、期数、首付、尾款和前置费用均进行显式校验，不再静默改写关键输入；金额按元换算后超过 1 万亿元时提示核对单位
 
 ## 计算口径
 
@@ -46,11 +53,15 @@
 - 真实利率通过完整月度现金流 IRR 反推；无有效非负利率时返回明确错误，不伪装成 0%。
 - 前置费用口径以净到手本金 = 名义本金 − 前置费用反推。
 - 报价体检的“已录入成本合计” = 合同还款额 + 已录入每期费用 + 已录入前置费用 − 贷款本金。
-- 报价体检的费用状态为空时，未填写费用不能按 0 处理；年化和总成本仅代表已录入项目的下限。
+- 报价体检的费用状态为“未核对”（默认）或费用没填全时，未填写费用不能按 0 处理；年化和总成本仅代表已录入项目的下限。
+- 报价体检的“单利年化” = 月 IRR × 12，“复利年化” = (1 + 月 IRR)^12 − 1；“约为宣传口径的 N 倍”按单利口径（月利率之比）计算。
+- 总还款只比本金少不超过“期数 × 1 分”时，按分币尾差视为 0 息；复利年化超过 10000% 时不显示数值，提示核对本金、还款金额和单位。
+- 金额按十进制四舍五入到分（x.xx5 一律进位，正负对称）；换算成元后不足 1 分的金额按“必须大于0”拦截。
 - 车贷落地总价 = 车价 − 优惠 + 购置税 + 保险 + 上牌 + 必选装；融资成本与购车落地价分开核算，避免把贷款本金或首付重复算进成本。
 - LPR 情景利率 = 手动填写的 LPR + 合同加点；在设定的重定价期按剩余本金重新测算。
-- 提前还款净省 = 节省利息 − 违约金，结果可能为负。
-- 账单应计利息只替代本次结算期的利息；之后的还款计划仍按固定利率和剩余期数估算。
+- 提前还款净省 = 节省利息 − 违约金，结果可能为负；快速估算的节省利息是剩余期内少付利息的名义合计，未折现。
+- 账单/按日模式：本次结算的应计利息按提前还款前的全部余额结到提前还款日；新旧计划的首期都只计本期剩余部分（剩余比例 = 1 − 已结应计利息 ÷（原余额 × 月利率），夹在 0..1），所以明细第 1 期月供会低于整期月供，“新月供”仍显示整期月供；“预计后续计划利息节省”从提前还款日起比较。之后的还款计划仍按固定利率和剩余期数估算。
+- 月供预算反推保证整张明细每一期（含末期分币补差）都不超过预算，可贷本金因此可能比闭式解少几元；0 利率直接按“预算 × 期数”精确到分。
 - 小额、长期或高利率组合如导致按分计算的还款计划严重偏离，页面停止测算并提示核对；不可用作机构正式计划。
 - 首期年月只用于明细标签，不参与普通月供测算的按日计息。
 
@@ -63,8 +74,10 @@
 - 不需要登录。
 - 不接入后台服务。
 - 不上传用户输入的金额、利率或还款明细。
-- 报价记录只在本机存储，最多 30 条；保存前会过滤姓名、手机号、证件号、邮箱和地址等身份信息。
+- 报价记录只在本机存储，最多 30 条；保存前会过滤姓名、手机号、证件号（含 15 位）、邮箱和地址等身份信息（数字间夹空格或连字符也会识别）。
+- 本机历史读取失败时，记录页提示“本机历史暂时无法读取，请稍后重试”，不显示空状态、不清空也不覆盖原数据。
 - PDF 在小程序本地用户文件目录生成，不上传。
+- “复制结果”用到剪贴板：上线或提审前需在微信公众平台 → 设置 → 服务内容声明 → 用户隐私保护指引中勾选“剪切板”（用途：复制测算结果）；复制失败时页面提示“复制失败，请检查隐私授权”。
 - 开源仓库中的 `project.config.json` 使用 `touristappid`；真实 AppID 应放在本地未提交的 `project.private.config.json`。
 
 ## 开发
@@ -77,7 +90,7 @@ node --check utils/loan.js
 node --check pages/index/index.js
 ```
 
-测试覆盖计算引擎、现金流 IRR、分币不变量、报价费用边界、车贷落地总价、LPR 情景、提前还款账单/按日估算、本机历史、PDF 生成和页面逻辑。发布包通过 `project.config.json` 排除文档、测试、npm 文件、私有配置和 Git 文件。
+测试覆盖计算引擎、现金流 IRR、分币不变量、报价费用边界、车贷落地总价、LPR 情景、提前还款账单/按日估算、本机历史、PDF 生成和页面逻辑，并锁住公开配置（`touristappid`、`uploadWithSourceMap: false`、上传包排除项）和图片大小（均低于 200K）。发布包通过 `project.config.json` 的 `packOptions.ignore` 排除文档、测试、npm 文件、私有配置、Git 文件和本地工具目录（`.cursor`、`.claude`，以及任意层级的 `.DS_Store`、`CLAUDE.local.md`）。
 
 ## 免责声明
 
@@ -85,7 +98,7 @@ node --check pages/index/index.js
 
 ## License
 
-MIT
+源代码按 MIT 授权，见 [LICENSE](LICENSE)。MIT 授权不包括“云鑫”名称、logo 及 `assets/` 下的品牌图片（`logo.png`、`share-cover.png`），相关商标及品牌权利由公司保留；派生或再分发版本请换用自己的名称和 logo，详见 [TRADEMARKS.md](TRADEMARKS.md)。
 
 ---
 
@@ -93,25 +106,30 @@ MIT
 
 [中文](#车贷房贷计算器微信小程序) | English
 
+Mini Program name: **云鑫真实贷款计算器** (Yunxin Real Loan Calculator).
+
 A native WeChat Mini Program with no third-party dependencies. It is built for car loan, mortgage, repayment-schedule, and funding-cost calculations. All calculations run locally. The app does not provide loan applications, lending, brokerage, or financial matching services.
 
 ## Features
 
 - Car-loan and mortgage modes
 - Equal installment, equal principal, and interest-only repayment
-- A four-step quote health check: purpose, principal/term, repayment/fees, then result and contract checklist
+- A four-step quote health check: purpose, principal/term, repayment/fees, then result and contract checklist; supports equal payment, equal principal (enter the first-month payment), balloon, and interest-only structures
 - Payment, real-rate, flat-rate, balloon, combined-loan, affordability, prepayment, car landed-cost, and manual LPR-scenario tools
-- Yuan / ten-thousand-yuan display with amount-preserving unit switches
+- Yuan / ten-thousand-yuan input with amount-preserving unit switches; monthly payments, statement interest, fixed statement penalties, and landed-cost fields are always in yuan, and results are always shown in yuan
+- Annual / monthly rate switches convert the entered rate so the effective rate stays the same
 - Cent-level repayment schedules whose row totals exactly match summary totals
 - Cash-flow IRR for equal payments, balloon loans, and interest-only loans
 - Upfront-fee-adjusted monthly, nominal annual, and effective annual rates
 - Flat-rate conversion with both nominal and effective annual rates
 - Quick prepayment estimates plus bill-accrual or day-count estimates for normal fixed-rate loans
-- Quote fees included in cash-flow IRR; an unconfirmed fee is not silently treated as zero and blocks quote comparison
+- Quote fees included in cash-flow IRR; an unconfirmed fee (the default "not checked" status, or "has fees" with either fee field left blank) is not silently treated as zero and blocks quote comparison
+- Quote results show both the effective annual rate and the simple annual rate (monthly IRR × 12)
 - Up to three manually added temporary quote comparisons, without an automatic recommendation
 - Local-only quote history (up to 30 saved reports) and local PDF reports
 - Explicit input validation instead of silently clamping important values
-- Calendar-labelled schedules, local PDF export, and voluntary sharing
+- Calendar-labelled schedules, local PDF export (with an input summary), and voluntary sharing that never carries calculation data
+- An update prompt asks the user to restart once a new version has been downloaded
 
 ## Calculation Rules
 
@@ -123,7 +141,9 @@ A native WeChat Mini Program with no third-party dependencies. It is built for c
 - An unconfirmed fee means the displayed quote cost is only a lower bound, not a comparison-ready result.
 - Car landed cost and financing cost are separated so that loan funding, down payment, and cash-versus-deducted fees are not counted twice.
 - LPR scenarios use manually entered LPR values plus the contractual spread; they are not live-rate queries.
-- Early-repayment net saving = interest saved − penalty.
+- Early-repayment net saving = interest saved − penalty. Quick-estimate savings are nominal, undiscounted totals.
+- Statement/day-count prepayment: interest is settled on the full pre-prepayment balance up to the prepayment date, and the first period of both plans only counts its remaining part.
+- Amounts are rounded half-up to the cent on decimal digits (x.xx5 always rounds away from zero).
 
 ## Assumptions
 
@@ -135,6 +155,7 @@ Calculations assume a fixed rate and equally spaced monthly payments. LPR is a m
 - No upload of entered amounts, rates, or schedules
 - Quote history is stored locally only (up to 30 reports) and filters identity-like text before saving
 - PDFs are generated locally in the Mini Program user file directory
+- "Copy result" uses the clipboard; declare clipboard use in the Mini Program privacy guide before release
 - The public project uses `touristappid`; the real AppID remains in the uncommitted private config
 
 ## Development
@@ -151,4 +172,4 @@ This tool is for estimation and comparison only. Actual loan cost, repayment sch
 
 ## License
 
-MIT
+The source code is licensed under MIT; see [LICENSE](LICENSE). The MIT license does not cover the "Yunxin" / "云鑫" name, the logo, or the brand images in `assets/` (`logo.png`, `share-cover.png`); all trademark and brand rights are reserved. See [TRADEMARKS.md](TRADEMARKS.md).

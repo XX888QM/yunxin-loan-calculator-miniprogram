@@ -2,12 +2,9 @@
 
 ## 视觉依据
 
-- 用户第 1 步问题图：`/var/folders/9y/2b4fxdnx14v41s93hg5nt0w00000gn/T/codex-clipboard-48357fae-c3b3-45f5-a41d-e0fb0cf59f9d.png`。
-- 用户第 2 步问题图：`/var/folders/9y/2b4fxdnx14v41s93hg5nt0w00000gn/T/codex-clipboard-d62ee761-8f04-475e-b0e3-b03238cb3971.png`。
-- 用户第 3 步问题图：`/var/folders/9y/2b4fxdnx14v41s93hg5nt0w00000gn/T/codex-clipboard-b1644b34-7ea9-402a-a2c0-067f451f2dea.png`。
-- 用户结果页问题图：`/var/folders/9y/2b4fxdnx14v41s93hg5nt0w00000gn/T/codex-clipboard-ed9aff9b-7fc7-4a56-aa40-c0e511d92228.png`。
-- 修复后截图目录：`/private/tmp/loan-ui-qa-after-20260807`。
-- 四步同画面对比：`/private/tmp/loan-ui-qa-after-20260807/compare-all.png`。每组左侧为用户问题图，右侧为修复后的微信开发者工具实测。
+- 用户第 1–3 步和结果页的问题截图：仅存本机，未入库。
+- 修复后截图：仅存本机，未入库。
+- 四步同画面对比：每组左侧为用户问题图，右侧为修复后的微信开发者工具实测（截图仅存本机，未入库）。
 
 ## 环境与状态
 
@@ -60,9 +57,9 @@ git diff --check
 
 ## 2026-08-07 用途卡片尺寸与图标居中复验
 
-- 最新视觉依据：`/var/folders/9y/2b4fxdnx14v41s93hg5nt0w00000gn/T/codex-clipboard-357afbd6-dce9-4e94-8915-2c1921da8642.png`，824 × 1646 px。
-- 实现截图：`/private/tmp/loan-ui-card-fix-20260807/implementation-crop.png`，282 × 640 px；微信开发者工具 iPhone 12/13 (Pro)，94% 预览缩放，第 1 步、房贷选中状态。
-- 同画面对比：`/private/tmp/loan-ui-card-fix-20260807/comparison.png`；卡片重点对比：`/private/tmp/loan-ui-card-fix-20260807/comparison-focus.png`。比较前统一缩放，避免设备像素密度差异影响判断。
+- 最新视觉依据：用户提供的截图，824 × 1646 px（仅存本机，未入库）。
+- 实现截图：282 × 640 px；微信开发者工具 iPhone 12/13 (Pro)，94% 预览缩放，第 1 步、房贷选中状态（仅存本机，未入库）。
+- 同画面对比和卡片重点对比：比较前统一缩放，避免设备像素密度差异影响判断（截图仅存本机，未入库）。
 - P1：房子 PNG 的可见图形在透明画布中偏右；按可见图形中心单独向左校正，房子图标现与房贷卡片视觉中心一致。
 - P2：买车、买房卡片整体过大；将卡片组最大宽度、卡片高度、内边距、图标、标题和选中标记等比例收小，并保留两卡独立间距。
 
@@ -82,14 +79,14 @@ git diff --check
 - 微信开发者工具 iPhone 12/13 (Pro) 实际点击“买房报价”进入第 2 步，还款期数自动显示 `360`。
 - 第 1–3 步顶部均显示“返回首页”；在第 2 步实际点击后成功回到首页。
 - 房贷提示同步说明“360 期（30 年）”只是默认值，用户仍可按合同修改。
-- 验收截图：`/private/tmp/loan-ui-navigation-fix-20260807/step1.png`、`/private/tmp/loan-ui-navigation-fix-20260807/step2.png`、`/private/tmp/loan-ui-navigation-fix-20260807/home.png`。
+- 验收截图：第 1 步、第 2 步和首页（仅存本机，未入库）。
 - 问题面板 0 个问题；`npm test` 与 `git diff --check` 通过。
 
 ## 2026-08-08 工具页“一键示例”按钮高度复验
 
-- 来源截图：`/var/folders/9y/2b4fxdnx14v41s93hg5nt0w00000gn/T/codex-clipboard-dd55a595-4389-4ca4-bf3b-bd2edfcf475b.png`，866 × 1702 px。
-- 实现截图：`/private/tmp/loan-ui-sample-button-20260808/implementation.png`，282 × 640 px；微信开发者工具 iPhone 12/13 (Pro)，94% 预览缩放，车贷“算月供”空表单状态。
-- 全屏对比：`/private/tmp/loan-ui-sample-button-20260808/comparison-full.png`；重点对比：`/private/tmp/loan-ui-sample-button-20260808/comparison-focus.png`。
+- 来源截图：866 × 1702 px（仅存本机，未入库）。
+- 实现截图：282 × 640 px；微信开发者工具 iPhone 12/13 (Pro)，94% 预览缩放，车贷“算月供”空表单状态（仅存本机，未入库）。
+- 全屏对比和重点对比：截图仅存本机，未入库。
 - P2：原按钮被工具页通用的 `88rpx` 最小高度撑高。删除该覆盖后，按钮使用已有胶囊内边距自然定高，文字仍居中且点击区域清楚。
 - 字体、颜色、文案、图片资产均未改变；布局只收紧按钮高度，未引起裁剪或越界。
 - 实际点击“一键示例”后，贷款本金 `200000`、期数 `36`、年化 `13.14` 正常填入并生成计算结果。
@@ -97,9 +94,9 @@ git diff --check
 
 ## 2026-08-08 还款明细响应式布局复验
 
-- 来源截图：`/var/folders/9y/2b4fxdnx14v41s93hg5nt0w00000gn/T/codex-clipboard-aa627bae-b3c2-4c55-8e99-b94a8909e9bb.png`，828 × 1334 px。
-- 实现截图：`/private/tmp/loan-ui-schedule-fix-20260808/implementation.png`，282 × 640 px；微信开发者工具 iPhone 12/13 (Pro)，94% 预览缩放，车贷 36 期示例明细状态。
-- 全屏对比：`/private/tmp/loan-ui-schedule-fix-20260808/comparison-full.png`；重点对比：`/private/tmp/loan-ui-schedule-fix-20260808/comparison-focus.png`。
+- 来源截图：828 × 1334 px（仅存本机，未入库）。
+- 实现截图：282 × 640 px；微信开发者工具 iPhone 12/13 (Pro)，94% 预览缩放，车贷 36 期示例明细状态（仅存本机，未入库）。
+- 全屏对比和重点对比：截图仅存本机，未入库。
 - P1：固定 `1208rpx` 表格宽度导致本金、利息和余额列跑出屏幕；改为手机宽度内五列自适应，12 期数据全部可见。
 - P2：工具页通用的 `88rpx` 高度覆盖把分享和导出按钮撑高，导致顶部控件乱换行；删除覆盖后恢复紧凑单行布局。
 - P2：表格使用小程序不允许的标签和属性选择器；改为明确的 `first`、`amount` 类，避免样式被运行时忽略。
@@ -108,20 +105,25 @@ git diff --check
 
 ## 2026-08-08 明细操作同排与完整日期复验
 
-- 来源截图：`/var/folders/9y/2b4fxdnx14v41s93hg5nt0w00000gn/T/codex-clipboard-ea0c5f3a-787a-430a-beed-98ae768238ed.png`，840 × 1266 px。
-- 实现截图：`/private/tmp/loan-ui-schedule-actions-20260808/implementation.png`，282 × 640 px；微信开发者工具 iPhone 12/13 (Pro)，94% 预览缩放，已设置首期年月的 36 期明细状态。
-- 全屏对比：`/private/tmp/loan-ui-schedule-actions-20260808/comparison-full.png`；重点对比：`/private/tmp/loan-ui-schedule-actions-20260808/comparison-focus.png`。
+- 来源截图：840 × 1266 px（仅存本机，未入库）。
+- 实现截图：282 × 640 px；微信开发者工具 iPhone 12/13 (Pro)，94% 预览缩放，已设置首期年月的 36 期明细状态（仅存本机，未入库）。
+- 全屏对比和重点对比：截图仅存本机，未入库。
 - P2：通用 `.field-picker` 的 `width: 100%` 让日期选择器独占一行；在 `.schedule-meta` 内恢复自动宽度，并禁止标题栏与操作栏换行，四个控件现稳定同排。
 - P2：月份列原宽度不足导致 `2026-08` 显示为 `202...`；将首列扩至 `106rpx`，12 行年月均完整显示，其余四列仍无裁剪。
 - 字体、颜色、文案和功能未改变；本区域没有图片资产。`npm test`、`git diff --check` 通过。
 
 ## 2026-08-08 首页版本号复验
 
-- 视觉依据：`/var/folders/9y/2b4fxdnx14v41s93hg5nt0w00000gn/T/codex-clipboard-aefa26f2-76d3-452a-983c-0c3831120058.png`，882 × 1634 px。
-- 实现截图：`/private/tmp/loan-home-version-1.2.0.png`，285 × 614 px；微信开发者工具 iPhone 12/13 (Pro)，94% 预览缩放，首页默认状态。
-- 同画面对比：`/private/tmp/loan-home-version-comparison.png`；左侧为来源，右侧为实现，已统一为 285 × 614 px 比较。
+- 视觉依据：882 × 1634 px（仅存本机，未入库）。
+- 实现截图：285 × 614 px；微信开发者工具 iPhone 12/13 (Pro)，94% 预览缩放，首页默认状态（仅存本机，未入库）。
+- 同画面对比：左侧为来源，右侧为实现，已统一为 285 × 614 px 比较（截图仅存本机，未入库）。
 - 版本号 `v1.2.0` 位于首页隐私说明下方居中，使用低对比小号字；不抢主按钮和隐私文案层级。
 - 字体、间距、颜色、图片资产和原首页文案无其他变化；无裁剪、重叠或横向溢出。
 - 开发者工具代码质量面板显示 0 个问题；`npm test` 与 `git diff --check` 通过。
 
-final result: passed
+## 待验收：朋友圈单页模式与分享封面
+
+- 聊天分享卡片封面改为 `assets/share-cover.png`（500 × 400，5:4 白底）；朋友圈分享仍用方形 `assets/logo.png`。
+- 朋友圈单页模式（场景值 1154）尚未在微信开发者工具或真机验收：需确认首页可读、顶部导航与标题正常，导出 PDF、本机历史等受限功能有提示。
+
+final result: passed（截至 1.2.0 的已验收项；上面“待验收”一节不在此结论内）
