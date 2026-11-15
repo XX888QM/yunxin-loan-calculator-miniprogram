@@ -815,7 +815,7 @@
       <text class="unit">元</text>
     </view>
     <view class="field">
-      <text class="label">分期必选装/礼包</text>
+      <text class="label">分期必选装</text>
       <input class="input" placeholder-class="input-placeholder" placeholder="留空＝同全款" type="digit" value="{{carCostForm.installmentRequiredOptions}}" data-form="carCostForm" data-field="installmentRequiredOptions" bindinput="onInput" />
       <text class="unit">元</text>
     </view>

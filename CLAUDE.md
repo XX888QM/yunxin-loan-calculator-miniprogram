@@ -15,6 +15,7 @@ node tests/history.test.js  # 只跑本机历史记录测试
 node tests/pdf.test.js      # 只跑 PDF 导出测试
 node tests/page.test.js     # 只跑页面逻辑测试
 node --check utils/loan.js  # 语法检查
+npm run test:device         # 真机自动测试（需开发者工具登录、手机微信在前台）
 ```
 
 - 测试是原生 `assert` 脚本，无测试框架，不能跑单个 case——整文件跑，秒级完成。
@@ -75,6 +76,7 @@ node --check utils/loan.js  # 语法检查
 - `page.test.js` 同时锁公开配置（`touristappid`、`uploadWithSourceMap: false`、关键 `packOptions.ignore` 项）、`assets/` 图片大小，以及 `app.js` 的更新提示（mock 全局 `App`）。
 - 数值断言优先用**独立闭式公式**交叉验证（测试里自己写年金公式，不复用引擎内部函数）。
 - 本仓库全程 TDD：改公式先写失败测试，再改实现。
+- `tests/device.js`（`npm run test:device`，不在 `npm test` 里）：用开发者工具自动化端口连手机开发版，同一组场景真机与 Node 逐项对比（忽略结果里 `raw` 的浮点尾数），并实测导出 PDF（mock `openDocument`）、剪贴板、分享封面、头部避开胶囊和运行时报错；真机上 `Page.callMethod` 不可靠，统一走 `App.callFunction` 取当前页执行；自动连接失败时打开二维码等扫码。
 
 ## 合规红线（测试有锁，不可违反）
 

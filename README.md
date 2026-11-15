@@ -88,6 +88,7 @@
 npm test
 node --check utils/loan.js
 node --check pages/index/index.js
+npm run test:device   # 真机自动测试：开发者工具已登录，手机微信解锁并停在前台
 ```
 
 测试覆盖计算引擎、现金流 IRR、分币不变量、报价费用边界、车贷落地总价、LPR 情景、提前还款账单/按日估算、本机历史、PDF 生成和页面逻辑，并锁住公开配置（`touristappid`、`uploadWithSourceMap: false`、上传包排除项）和图片大小（均低于 200K）。发布包通过 `project.config.json` 的 `packOptions.ignore` 排除文档、测试、npm 文件、私有配置、Git 文件和本地工具目录（`.cursor`、`.claude`，以及任意层级的 `.DS_Store`、`CLAUDE.local.md`）。
@@ -164,6 +165,7 @@ Calculations assume a fixed rate and equally spaced monthly payments. LPR is a m
 npm test
 node --check utils/loan.js
 node --check pages/index/index.js
+npm run test:device   # 真机自动测试：开发者工具已登录，手机微信解锁并停在前台
 ```
 
 ## Disclaimer

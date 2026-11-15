@@ -3,7 +3,8 @@
   "version": "1.2.1",
   "private": true,
   "scripts": {
-    "test": "node tests/loan.test.js && node tests/history.test.js && node tests/pdf.test.js && node tests/page.test.js"
+    "test": "node tests/loan.test.js && node tests/history.test.js && node tests/pdf.test.js && node tests/page.test.js",
+    "test:device": "node tests/device.js"
   },
   "devDependencies": {}
 }
