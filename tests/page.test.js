@@ -2925,4 +2925,12 @@ assert.deepStrictEqual(b6Failures, [])
   assert.strictEqual(one.primaryPayment, (51000 + Math.round(5100000 * 307 / 120000) / 100).toFixed(2))
 }
 
+// 报价体检与折算利率同口径：0 息抹零 + 前置费用 3000，成本都是 3000.00
+{
+  page.setData({ screenMode: 'quote', quoteStep: 4, quoteSelectedPurpose: 'car', quoteForm: { purpose: 'car', principal: '120000', months: '36', structure: 'equalPayment', monthlyPayment: '3333.33', balloonAmount: '', feeStatus: 'known', upfrontFee: '3000', periodicFee: '0', claimedRate: '', claimedRateMode: 'annual', prepayKnown: '' } })
+  assert.strictEqual(page.buildQuoteResult().costText, '3000.00 元')
+  const engine = require('../utils/loan').calcActualRate(120000, 3333.33, 36, 0, 3000)
+  assert.strictEqual(engine.totalFinancingCost, 3000)
+}
+
 console.log('page checks passed')
