@@ -1095,4 +1095,15 @@ assert.strictEqual(loan.isReliableEqualInstallmentSchedule(loan.calcEqualInstall
   assert.strictEqual(financing.cashflows.length, 36)
 })()
 
+// 1.3.1：利息按整数"分"计算时要消掉浮点尾差，105000×3.65%÷12 = 319.375 元，应四舍五入为 319.38。
+;(function () {
+  const exactCents = 10500000 * 365 / 120000 // 31937.5，整数运算无误差
+  assert.strictEqual(exactCents, 31937.5)
+  const interestOnly = loan.calcInterestOnly(105000, 3.65, 60)
+  assert.strictEqual(interestOnly.schedule[0].interest, 319.38)
+  assert.strictEqual(interestOnly.totalInterest, 319.38 * 60)
+  assert.strictEqual(loan.calcEqualPrincipal(105000, 3.65, 60).schedule[0].interest, 319.38)
+  assert.strictEqual(loan.calcEqualInstallment(105000, 3.65, 60).schedule[0].interest, 319.38)
+})()
+
 console.log('loan calculator checks passed')

@@ -2846,4 +2846,68 @@ assert.deepStrictEqual(b6Failures, [])
   })
 }
 
+// 1.3.1 回归
+{
+  const ev = (d, value) => ({ currentTarget: { dataset: d }, detail: { value } })
+  // 先息后本只还 1 期：每月利息是利息，不是本息合计
+  page.setLoanType(ev({ value: 'car' }))
+  page.switchTool(ev({ tool: 'payment' }))
+  page.data.paymentForm = Object.assign({}, page.data.paymentForm, { inputMode: 'loan', principal: '100000', unit: 'yuan', months: '1', annualRate: '6', rateMode: 'annual', method: 'interestOnly' })
+  const io = page.buildPaymentResult()
+  assert.strictEqual(io.primaryPayment, (100000 * 0.06 / 12).toFixed(2))
+  assert.ok(io.copyText.includes('每月利息：500.00 元'))
+  assert.ok(io.copyText.includes('末期还款：100500.00 元'))
+
+  // 首期年月的含义随提前还款模式变化：切换模式时清空，不能把原贷款首期套到账单模式
+  page.setLoanType(ev({ value: 'home' }))
+  page.switchTool(ev({ tool: 'prepay' }))
+  page.setFormValue(ev({ form: 'prepayForm', field: 'mode', value: 'quick' }))
+  page.fillSample()
+  page.setScheduleStart(ev({}, '2024-01'))
+  assert.strictEqual(page.data.activeScheduleDisplay[0].label, '2027-01')
+  page.setFormValue(ev({ form: 'prepayForm', field: 'mode', value: 'exact' }))
+  assert.strictEqual(page.data.scheduleStartYm, '')
+  assert.strictEqual(page.data.activeScheduleDisplay[0].label, '1')
+  page.setScheduleStart(ev({}, '2027-02'))
+  assert.strictEqual(page.data.activeScheduleDisplay[0].label, '2027-02')
+  page.setFormValue(ev({ form: 'prepayForm', field: 'mode', value: 'quick' }))
+  assert.strictEqual(page.data.scheduleStartYm, '')
+  page.setFormValue(ev({ form: 'prepayForm', field: 'mode', value: 'exact' }))
+
+  // 0 息按抹零月供：成本按 0 计，报价、历史一致
+  localStorage[historyKey] = undefined
+  delete localStorage[historyKey]
+  const zeroForm = { purpose: 'car', principal: '120000', months: '36', structure: 'equalPayment', monthlyPayment: '3333.33', balloonAmount: '', feeStatus: 'none', upfrontFee: '', periodicFee: '', claimedRate: '', claimedRateMode: 'annual', prepayKnown: '' }
+  page.setData({ screenMode: 'quote', quoteStep: 4, quoteSelectedPurpose: 'car', quoteForm: Object.assign({}, zeroForm), quoteHistoryId: '' })
+  const zero = page.buildQuoteResult()
+  assert.strictEqual(zero.costText, '0.00 元')
+  assert.strictEqual(zero.raw.totalFinancingCost, 0)
+  page.setData({ quoteResult: zero })
+  page.saveQuoteReport()
+  assert.strictEqual(historyModule.load().length, 1)
+  assert.strictEqual(page.data.quoteHistory[0].totalFinancingCost, '0.00 元')
+  const savedId = historyModule.load()[0].id
+
+  // 打开历史后回到第 1 步重选同一用途，参数没变，再保存不新增
+  page.restoreQuoteHistory(ev({ id: savedId }))
+  page.setData({ quoteStep: 1 })
+  page.setQuotePurpose(ev({ purpose: 'car' }))
+  page.refreshQuoteResult()
+  page.setData({ quoteStep: 4 })
+  page.saveQuoteReport()
+  assert.strictEqual(historyModule.load().length, 1)
+
+  // 有未完成的报价时打开历史报告，先确认；取消则保留已填内容
+  page.setData({ screenMode: 'home', quoteStep: 3, quoteForm: Object.assign({}, zeroForm, { principal: '88888' }), quoteHistoryId: '' })
+  modalConfirm = false
+  lastModalOptions = null
+  page.restoreQuoteHistory(ev({ id: savedId }))
+  assert.ok(lastModalOptions && /未完成/.test(lastModalOptions.title + lastModalOptions.content))
+  assert.strictEqual(page.data.quoteForm.principal, '88888')
+  modalConfirm = true
+  page.setData({ quoteStep: 3 })
+  page.restoreQuoteHistory(ev({ id: savedId }))
+  assert.strictEqual(page.data.quoteForm.principal, '120000')
+}
+
 console.log('page checks passed')
