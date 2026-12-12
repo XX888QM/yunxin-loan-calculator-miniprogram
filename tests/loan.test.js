@@ -1106,4 +1106,23 @@ assert.strictEqual(loan.isReliableEqualInstallmentSchedule(loan.calcEqualInstall
   assert.strictEqual(loan.calcEqualInstallment(105000, 3.65, 60).schedule[0].interest, 319.38)
 })()
 
+// 1.3.1 复核：利息四舍五入要和"整数精确运算"逐分一致，不能把 x.4999999 误进位
+;(function () {
+  const io = loan.calcInterestOnly(110350.01, 3.4999, 60)
+  assert.strictEqual(io.schedule[0].interest, 321.84) // 精确值 32184.49999991667 分
+  assert.strictEqual(io.totalInterest, 19310.4)
+  // 用 BigInt 精确计算"本金分 × 利率 ÷ 1200"再四舍五入，对照引擎（年化最多 4 位小数，本金到 1000 万）
+  let seed = 7
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648)
+  for (let i = 0; i < 20000; i += 1) {
+    const cents = BigInt(next() % 1000000000 + 1)
+    const rateInt = BigInt(next() % 240000 + 1) // 0.0001% ~ 24%
+    const num = cents * rateInt
+    const den = 12000000n
+    const expected = Number((num * 2n + den) / (den * 2n))
+    const got = Math.round(loan.calcInterestOnly(Number(cents) / 100, Number(rateInt) / 10000, 2).schedule[0].interest * 100)
+    assert.strictEqual(got, expected, `${cents} 分 @ ${rateInt}`)
+  }
+})()
+
 console.log('loan calculator checks passed')
