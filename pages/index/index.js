@@ -1702,8 +1702,8 @@ Page({
       : monthly.value * term.value +
         (form.structure === 'balloon' ? balloonAmount : (form.structure === 'interestOnly' ? principal : 0))
     const totalPeriodicFee = periodicFee * term.value
-    // 引擎判有效时全部现金流不少于本金（最多差分币尾差），整体为负只可能是 0 息抹零，按 0 计。
-    const totalFinancingCost = loan.round(Math.max(0, contractRepayment + totalPeriodicFee + upfrontFee - principal), 2)
+    // 与折算利率同口径：引擎按全部现金流算利息（0 息抹零的分币尾差按 0 计）再加前置费用。
+    const totalFinancingCost = actual.totalFinancingCost
     const lastPayment = cashflows[cashflows.length - 1]
     const maxPayment = Math.max.apply(null, cashflows)
     const maxCashPressure = Math.max(maxPayment, upfrontFee)
