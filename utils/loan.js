@@ -38,9 +38,11 @@ function round(value, digits) {
   return rounded === 0 ? 0 : rounded
 }
 
-// 余额×月利率算利息分：先按 6 位小数消掉浮点尾差（319.37499999 实为 319.375），再四舍五入到分。
+// 余额×月利率算利息分：浮点乘除的误差是相对的（约几倍 EPSILON），按 4 倍相对误差上调再四舍五入，
+// 319.37499999（实为 319.375）能进位，真正的 x.4999999 不会被误进位。
+// shortcut: 年化 5 位以上小数且单期利息上百万元时才可能误判 1 分，需要时改用整数精确运算。
 function interestCentsOf(value) {
-  return Math.round(round(value, 6))
+  return Math.round(value * (1 + 4 * Number.EPSILON))
 }
 
 function toCents(value) {

@@ -1702,7 +1702,8 @@ Page({
       : monthly.value * term.value +
         (form.structure === 'balloon' ? balloonAmount : (form.structure === 'interestOnly' ? principal : 0))
     const totalPeriodicFee = periodicFee * term.value
-    const totalFinancingCost = loan.round(Math.max(0, contractRepayment - principal) + totalPeriodicFee + upfrontFee, 2)
+    // 引擎判有效时全部现金流不少于本金（最多差分币尾差），整体为负只可能是 0 息抹零，按 0 计。
+    const totalFinancingCost = loan.round(Math.max(0, contractRepayment + totalPeriodicFee + upfrontFee - principal), 2)
     const lastPayment = cashflows[cashflows.length - 1]
     const maxPayment = Math.max.apply(null, cashflows)
     const maxCashPressure = Math.max(maxPayment, upfrontFee)
@@ -1871,9 +1872,8 @@ Page({
     if (form.method === 'equalInstallment' && !loan.isReliableEqualInstallmentSchedule(result)) {
       return invalid(SCHEDULE_PRECISION_ERROR)
     }
-    const primaryPayment = form.method === 'equalPrincipal'
-      ? result.firstPayment
-      : (form.method === 'interestOnly' ? result.schedule[0].interest : result.monthlyPayment)
+    // 取明细第 1 期实际金额：只还 1 期时理论月供会和末期校正后的金额差 1 分。
+    const primaryPayment = form.method === 'interestOnly' ? result.schedule[0].interest : result.schedule[0].payment
     const priceLines = form.inputMode === 'price'
       ? [`${this.data.loanType === 'car' ? '车价' : '房价'}：${money(carPrice)} 元`, `首付：${money(downPayment)} 元`]
       : []

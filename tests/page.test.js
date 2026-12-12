@@ -2910,4 +2910,19 @@ assert.deepStrictEqual(b6Failures, [])
   assert.strictEqual(page.data.quoteForm.principal, '120000')
 }
 
+// 1.3.1 复核
+{
+  const ev = (d, value) => ({ currentTarget: { dataset: d }, detail: { value } })
+  // 每期附加费用使合同还款低于本金时，成本仍按全部现金流计算：108000 + 18000 − 120000 = 6000
+  page.setData({ screenMode: 'quote', quoteStep: 4, quoteSelectedPurpose: 'car', quoteForm: { purpose: 'car', principal: '120000', months: '36', structure: 'equalPayment', monthlyPayment: '3000', balloonAmount: '', feeStatus: 'known', upfrontFee: '0', periodicFee: '500', claimedRate: '', claimedRateMode: 'annual', prepayKnown: '' } })
+  assert.strictEqual(page.buildQuoteResult().costText, (3000 * 36 + 500 * 36 - 120000).toFixed(2) + ' 元')
+  // 等额本息只还 1 期：月供取明细里实际要还的金额
+  page.setLoanType(ev({ value: 'car' }))
+  page.switchTool(ev({ tool: 'payment' }))
+  page.data.paymentForm = Object.assign({}, page.data.paymentForm, { inputMode: 'loan', principal: '51000', unit: 'yuan', months: '1', annualRate: '3.07', rateMode: 'annual', method: 'equalInstallment' })
+  const one = page.buildPaymentResult()
+  assert.strictEqual(one.primaryPayment, one.schedulePreview[0].payment)
+  assert.strictEqual(one.primaryPayment, (51000 + Math.round(5100000 * 307 / 120000) / 100).toFixed(2))
+}
+
 console.log('page checks passed')
