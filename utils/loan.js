@@ -38,6 +38,11 @@ function round(value, digits) {
   return rounded === 0 ? 0 : rounded
 }
 
+// 余额×月利率算利息分：先按 6 位小数消掉浮点尾差（319.37499999 实为 319.375），再四舍五入到分。
+function interestCentsOf(value) {
+  return Math.round(round(value, 6))
+}
+
 function toCents(value) {
   return Math.round(shiftDecimal(nonNegative(value), 2))
 }
@@ -131,7 +136,7 @@ function calcEqualInstallment(principal, annualRatePercent, months) {
   var hasForcedMinimumPrincipal = false
 
   for (var i = 1; i <= months; i += 1) {
-    var interestCents = Math.round(balanceCents * r)
+    var interestCents = interestCentsOf(balanceCents * r)
     var principalPartCents
     var rowPaymentCents
 
@@ -176,7 +181,7 @@ function calcEqualPrincipal(principal, annualRatePercent, months) {
       ? principalCents
       : Math.round(principalCents * i / months)
     var currentPrincipalCents = cumulativePrincipalCents - repaidPrincipalCents
-    var interestCents = Math.round(balanceCents * r)
+    var interestCents = interestCentsOf(balanceCents * r)
     var paymentCents = currentPrincipalCents + interestCents
     repaidPrincipalCents = cumulativePrincipalCents
     balanceCents = Math.max(0, principalCents - repaidPrincipalCents)
@@ -191,7 +196,7 @@ function calcInterestOnly(principal, annualRatePercent, months) {
   principal = moneyFromCents(principalCents)
   months = normalizeMonths(months)
   var r = monthlyRateFromAnnual(annualRatePercent)
-  var interestCents = Math.round(principalCents * r)
+  var interestCents = interestCentsOf(principalCents * r)
   var schedule = []
 
   for (var i = 1; i <= months; i += 1) {
@@ -489,7 +494,7 @@ function calcBalloonLoan(principal, annualRatePercent, months, balloonAmount) {
   var schedule = []
 
   for (var i = 1; i <= months; i += 1) {
-    var interestCents = Math.round(balanceCents * r)
+    var interestCents = interestCentsOf(balanceCents * r)
     var principalPartCents
     var rowPaymentCents
 
@@ -521,7 +526,7 @@ function calcFixedPaymentSchedule(balance, monthlyRate, payment, maxMonths, opti
   var forceFinalBalance = options.forceFinalBalance !== false
 
   for (var i = 1; i <= maxMonths && currentCents > 0; i += 1) {
-    var interestCents = Math.round(currentCents * monthlyRate)
+    var interestCents = interestCentsOf(currentCents * monthlyRate)
     // 默认路径保留旧接口的末期结清行为；精确提前还款会显式关闭它，
     // 从而不会把不足的自定义月供伪装成最后一期一次性结清。
     var principalCents = i === maxMonths && forceFinalBalance
@@ -548,7 +553,7 @@ function calcFixedPrincipalSchedule(balance, monthlyRate, principalPayment, maxM
   for (var i = 1; i <= maxMonths && currentCents > 0; i += 1) {
     var principalCents = Math.min(currentCents, principalPaymentCents)
     if (i === maxMonths && forceFinalBalance) principalCents = currentCents
-    var interestCents = Math.round(currentCents * monthlyRate)
+    var interestCents = interestCentsOf(currentCents * monthlyRate)
     var paymentCents = principalCents + interestCents
     currentCents = Math.max(0, currentCents - principalCents)
     schedule.push(scheduleRow(i, paymentCents, principalCents, interestCents, currentCents))
@@ -564,7 +569,7 @@ function calcScheduledPrincipalSchedule(balance, monthlyRate, principalRows) {
 
   for (var i = 0; i < principalRows.length && currentCents > 0; i += 1) {
     var principalCents = Math.min(currentCents, toCents(principalRows[i].principal))
-    var interestCents = Math.round(currentCents * monthlyRate)
+    var interestCents = interestCentsOf(currentCents * monthlyRate)
     currentCents = Math.max(0, currentCents - principalCents)
     schedule.push(scheduleRow(i + 1, principalCents + interestCents, principalCents, interestCents, currentCents))
   }
@@ -1116,7 +1121,7 @@ function calcRatePathSchedule(options) {
   for (var month = 1; month <= months; month += 1) {
     var rate = ratePathAtMonth(path, month)
     var monthlyRate = monthlyRateFromAnnual(rate.annualRate)
-    var interestCents = Math.round(balanceCents * monthlyRate)
+    var interestCents = interestCentsOf(balanceCents * monthlyRate)
     var principalPartCents
     var rowPaymentCents
 

@@ -894,7 +894,6 @@ Page({
       'quoteForm.purpose': purpose,
       'quoteForm.months': months,
       quoteResult: {},
-      quoteHistoryId: '',
       quoteError: '',
       quoteErrorStep: 0
     }, this.quoteComparisonPatch(purpose)))
@@ -1085,6 +1084,24 @@ Page({
       wx.showToast({ title: '记录不存在或已损坏', icon: 'none' })
       return
     }
+    const unfinished = this.unfinishedQuotePurpose()
+    if (unfinished && wx.showModal) {
+      wx.showModal({
+        title: '放弃未完成的报价？',
+        content: '你有一份未完成的' + quotePurposeLabel(unfinished) + '报价，打开历史报告会替换已填内容。',
+        confirmText: '打开报告',
+        cancelText: '继续填写',
+        success: (res) => {
+          if (res.confirm) this.applyQuoteHistory(item)
+          else this.continueQuote()
+        }
+      })
+      return
+    }
+    this.applyQuoteHistory(item)
+  },
+
+  applyQuoteHistory(item) {
     const quoteForm = Object.assign(createQuoteForm(), item.form || {}, { purpose: item.loanType })
     this.setData(Object.assign({
       screenMode: 'quote',
@@ -1582,6 +1599,11 @@ Page({
       lpr: { builder: 'buildLprResult', result: 'lprResult' }
     }
     const activeTool = this.data.activeTool
+    const startBasis = activeTool === 'prepay' && this.data.prepayForm.mode === 'exact' ? 'next' : 'original'
+    if (this.scheduleStartBasis && this.scheduleStartBasis !== startBasis && this.data.scheduleStartYm) {
+      this.setData({ scheduleStartYm: '' })
+    }
+    this.scheduleStartBasis = startBasis
     const config = tools[activeTool] || tools.payment
     const result = this[config.builder]()
     const schedule = sliceScheduleDisplay(result.schedulePreview || [])
@@ -1680,7 +1702,7 @@ Page({
       : monthly.value * term.value +
         (form.structure === 'balloon' ? balloonAmount : (form.structure === 'interestOnly' ? principal : 0))
     const totalPeriodicFee = periodicFee * term.value
-    const totalFinancingCost = contractRepayment + totalPeriodicFee + upfrontFee - principal
+    const totalFinancingCost = loan.round(Math.max(0, contractRepayment - principal) + totalPeriodicFee + upfrontFee, 2)
     const lastPayment = cashflows[cashflows.length - 1]
     const maxPayment = Math.max.apply(null, cashflows)
     const maxCashPressure = Math.max(maxPayment, upfrontFee)
@@ -1849,7 +1871,9 @@ Page({
     if (form.method === 'equalInstallment' && !loan.isReliableEqualInstallmentSchedule(result)) {
       return invalid(SCHEDULE_PRECISION_ERROR)
     }
-    const primaryPayment = form.method === 'equalPrincipal' ? result.firstPayment : result.monthlyPayment
+    const primaryPayment = form.method === 'equalPrincipal'
+      ? result.firstPayment
+      : (form.method === 'interestOnly' ? result.schedule[0].interest : result.monthlyPayment)
     const priceLines = form.inputMode === 'price'
       ? [`${this.data.loanType === 'car' ? '车价' : '房价'}：${money(carPrice)} 元`, `首付：${money(downPayment)} 元`]
       : []
