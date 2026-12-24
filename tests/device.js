@@ -22,7 +22,8 @@ const TOOLS = { car: ['payment', 'actual', 'flat', 'balloon', 'carCost'], home: 
 Object.keys(TOOLS).forEach((loanType) => TOOLS[loanType].forEach((tool) => SCENARIOS.push({
   name: `${loanType}/${tool} 一键示例`,
   steps: [['setLoanType', ev({ value: loanType })], ['switchTool', ev({ tool })], ['fillSample']],
-  capture: [`${tool}Result`, 'activeScheduleDisplay']
+  capture: [`${tool}Result`, 'activeScheduleDisplay'],
+  fullSchedule: true
 })))
 SCENARIOS.push({
   name: 'home/payment 年化↔月利率来回切换',
@@ -33,11 +34,17 @@ SCENARIOS.push({
 })
 SCENARIOS.push({
   name: 'home/payment 万↔元来回切换',
-  steps: [['setFormValue', ev({ form: 'paymentForm', field: 'unit', value: 'yuan' })],
+  steps: [['setLoanType', ev({ value: 'home' })], ['switchTool', ev({ tool: 'payment' })], ['fillSample'],
+    ['setFormValue', ev({ form: 'paymentForm', field: 'unit', value: 'yuan' })],
     ['setFormValue', ev({ form: 'paymentForm', field: 'unit', value: 'wan' })]],
   capture: ['paymentForm', 'paymentResult']
 })
 const QUOTE_BASE = { purpose: 'home', principal: '1000000', months: '360', structure: 'equalPayment', monthlyPayment: '', balloonAmount: '', feeStatus: 'none', upfrontFee: '', periodicFee: '', claimedRate: '3.1', claimedRateMode: 'annual', prepayKnown: '' }
+const scheduleRows = function (pg) {
+  return (pg.fullSchedule || []).map(function (row) {
+    return [row.label, row.payment, row.principal, row.interest, row.balance].join(' ')
+  })
+}
 const quote = (name, form) => SCENARIOS.push({ name, setData: { quoteForm: Object.assign({}, QUOTE_BASE, form) }, call: 'buildQuoteResult' })
 quote('报价体检 房贷等额本金', { structure: 'equalPrincipal', monthlyPayment: '5361.11' })
 quote('报价体检 车贷0息+服务费', { purpose: 'car', principal: '120000', months: '36', monthlyPayment: '3333.33', feeStatus: 'known', upfrontFee: '3000', periodicFee: '0', claimedRate: '0' })
@@ -73,7 +80,7 @@ function nodeReference() {
   return SCENARIOS.map((s) => {
     if (s.setData) page.setData(s.setData)
     ;(s.steps || []).forEach(([m, a]) => page[m](a))
-    return s.call ? page[s.call]() : s.capture.map(get)
+    return s.call ? page[s.call]() : s.capture.map(get).concat(s.fullSchedule ? [scheduleRows(page)] : [])
   })
 }
 
@@ -101,11 +108,41 @@ const waitEvent = async (name, ms) => {
   return false
 }
 // 真机上 Page.callMethod/getData 的 this 绑定不可靠，统一在小程序里取当前页执行。
-const fn = async (src, args = []) => (await send('App.callFunction', { functionDeclaration: src, args })).result
+const fn = async (src, args = [], ms) => (await send('App.callFunction', { functionDeclaration: src, args }, ms)).result
 const CUR = 'var ps = getCurrentPages(); var pg = ps[ps.length - 1];'
 const call = (m, ...a) => fn(`function (m, a) { ${CUR} return pg[m].apply(pg, a) }`, [m, a])
 const data = (p) => fn(`function (p) { ${CUR} return p.split('.').reduce(function (o, k) { return o == null ? o : o[k] }, pg.data) }`, [p])
 const setPageData = (d) => fn(`function (d) { ${CUR} pg.setData(d) }`, [d])
+const mocked = new Set()
+const mock = (method, result) => {
+  mocked.add(method)
+  return send('App.mockWxMethod', { method, result })
+}
+const unmock = (method) => send('App.mockWxMethod', { method }, 5000).then(
+  () => { mocked.delete(method) },
+  (e) => log(false, '还原手机接口 ' + method, e.message)
+)
+const LIST_PDF = 'function () { return wx.getFileSystemManager().readdirSync(wx.env.USER_DATA_PATH).filter(function (f) { return /^loan-(quote|schedule)-\\d+\\.pdf$/.test(f) }) }'
+let pdfBaseline = null
+const createdPdfs = async (ms) => (await fn(LIST_PDF, [], ms)).filter((f) => pdfBaseline.indexOf(f) < 0)
+const waitExport = async (count) => {
+  const end = Date.now() + 10000
+  for (;;) {
+    const busy = await fn(`function () { ${CUR} return !!pg.exportingPdf }`)
+    const files = await createdPdfs()
+    if ((!busy && files.length >= count) || Date.now() > end) return files
+    await sleep(300)
+  }
+}
+async function cleanupPhone() {
+  const connected = ws && ws.readyState === 1
+  if (connected) for (const method of Array.from(mocked)) await unmock(method)
+  if (mocked.size) console.log(`手机上的 ${Array.from(mocked).join('、')} 还没还原，请在手机上重新进入小程序`)
+  if (!connected || !pdfBaseline) return
+  for (const f of await createdPdfs(5000).catch(() => [])) {
+    await fn('function (n) { wx.getFileSystemManager().unlinkSync(wx.env.USER_DATA_PATH + "/" + n) }', [f], 5000).catch(() => {})
+  }
+}
 
 const report = []
 const log = (ok, name, info = '') => {
@@ -127,7 +164,17 @@ async function connectPhone() {
 }
 
 async function main() {
-  execFileSync(CLI, ['auto', '--project', ROOT, '--auto-port', String(PORT)], { stdio: 'ignore' })
+  if (typeof WebSocket !== 'function') throw new Error('当前 Node 没有内置 WebSocket，请用 Node 22 以上运行')
+  const cliLog = path.join(OUT, 'cli.log')
+  const cliOut = fs.openSync(cliLog, 'w')
+  try {
+    execFileSync(CLI, ['auto', '--project', ROOT, '--auto-port', String(PORT)], { stdio: ['ignore', cliOut, cliOut], timeout: 120000 })
+  } catch (e) {
+    const detail = fs.readFileSync(cliLog, 'utf8').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim().slice(-300)
+    throw new Error('开发者工具没能打开自动化端口，请确认已登录并在设置里开启服务端口' + (detail ? '：' + detail : e.code === 'ETIMEDOUT' ? '（等了 2 分钟没有响应）' : '：' + e.message))
+  } finally {
+    fs.closeSync(cliOut)
+  }
   ws = new WebSocket(`ws://127.0.0.1:${PORT}`)
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('连不上开发者工具自动化端口')) })
   ws.onmessage = (e) => {
@@ -157,13 +204,17 @@ async function main() {
   const headerStyle = await data('headerStyle')
   const pad = Number((String(headerStyle).match(/,\s*([\d.]+)px\)/) || [])[1])
   log(pad >= menu.bottom + 8 - 0.5, '自定义头部避开胶囊', `胶囊底边 ${menu.bottom}px，头部留白 ${pad}px`)
+  const heroTop = await fn(`function () { ${CUR} return new Promise(function (r) { pg.createSelectorQuery().select('.home-topbar, .quote-topbar, .history-topbar, .masthead').boundingClientRect().selectViewport().scrollOffset().exec(function (res) { r(res && res[0] && res[1] ? res[0].top + res[1].scrollTop : null) }) }) }`)
+  log(typeof heroTop === 'number' && heroTop >= menu.bottom + 8 - 0.5, '头部第一行实际落在胶囊下方', `胶囊底边 ${menu.bottom}px，头部第一行顶边 ${heroTop}px`)
 
+  await mock('showModal', { confirm: true, cancel: false, errMsg: 'showModal:ok' })
   const reference = nodeReference()
   for (let i = 0; i < SCENARIOS.length; i += 1) {
     const sc = SCENARIOS[i]
     if (sc.setData) await setPageData(sc.setData)
     for (const [m, a] of sc.steps || []) await call(m, a)
     const value = sc.call ? await call(sc.call) : await Promise.all(sc.capture.map(data))
+    if (sc.fullSchedule) value.push(await fn(`function () { ${CUR} return (${scheduleRows})(pg) }`))
     try {
       assert.deepStrictEqual(comparable(value), comparable(reference[i]))
       log(true, sc.name, '与电脑结果一致')
@@ -180,22 +231,21 @@ async function main() {
   const timeline = await call('onShareTimeline')
   log(!!(timeline && timeline.title), '朋友圈分享', `「${timeline && timeline.title}」`)
 
-  await send('App.mockWxMethod', { method: 'openDocument', result: { errMsg: 'openDocument:ok' } })
-  const listPdf = 'function () { return wx.getFileSystemManager().readdirSync(wx.env.USER_DATA_PATH).filter(function (f) { return /^loan-(quote|schedule)-\\d+\\.pdf$/.test(f) }) }'
-  const before = await fn(listPdf)
+  pdfBaseline = await fn(LIST_PDF)
+  await mock('openDocument', { errMsg: 'openDocument:ok' })
   await call('setLoanType', ev({ value: 'home' }))
   await call('switchTool', ev({ tool: 'payment' }))
   await call('fillSample')
+  await unmock('showModal')
   await call('exportSchedulePdf')
+  await waitExport(1)
   await setPageData(SCENARIOS.find((x) => x.name === '报价体检 房贷等额本金').setData)
   await setPageData({ quoteResult: await call('buildQuoteResult') })
   await call('exportQuoteReport')
-  await sleep(2500)
-  const created = (await fn(listPdf)).filter((f) => before.indexOf(f) < 0)
+  const created = await waitExport(2)
   for (const f of created) {
     const info = await fn('function (n) { var fs = wx.getFileSystemManager(); var b = new Uint8Array(fs.readFileSync(wx.env.USER_DATA_PATH + "/" + n)); return { size: b.length, head: String.fromCharCode.apply(null, b.slice(0, 8)), tail: String.fromCharCode.apply(null, b.slice(b.length - 8)) } }', [f])
     log(info.head.startsWith('%PDF') && info.tail.includes('%%EOF'), `导出 PDF ${f.startsWith('loan-quote') ? '报价报告' : '还款明细'}`, `${(info.size / 1024).toFixed(1)}KB，结构完整`)
-    await fn('function (n) { wx.getFileSystemManager().unlinkSync(wx.env.USER_DATA_PATH + "/" + n) }', [f])
   }
   if (created.length < 2) log(false, '导出 PDF', `只生成了 ${created.length} 个文件`)
 
@@ -221,6 +271,7 @@ async function main() {
 
 main()
   .catch((e) => log(false, '测试中断', e.message))
+  .then(cleanupPhone)
   .then(() => {
     if (ws) ws.close()
     const failed = report.filter((r) => r.ok === false).length

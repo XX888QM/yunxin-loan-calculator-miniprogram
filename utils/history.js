@@ -149,6 +149,8 @@ function toFiniteNumber(value) {
 function numberText(value, min, max, digits) {
   var number = toFiniteNumber(value)
   if (number === null || number < min || number > max) return ''
+  var plain = /^-?[0-9]+(?:\.([0-9]+))?$/.exec(String(number))
+  if (plain && (plain[1] || '').length <= digits) return plain[0]
   var scale = Math.pow(10, digits)
   var rounded = Math.round((number + 1e-12) * scale) / scale
   var text = rounded.toFixed(digits).replace(/\.?0+$/, '')
@@ -156,18 +158,23 @@ function numberText(value, min, max, digits) {
 }
 
 function hasSensitivePattern(text) {
-  return /1[3-9][0-9]{9}/.test(text) ||
+  return /1[3-9][0-9]{9}(?![0-9]*\.[0-9]{2} ?[元倍])/.test(text) ||
     /[0-9]{17}[0-9Xx]/.test(text) ||
     // 15 位身份证：前后不能紧挨数字或小数点，避免把金额、利率的小数位当成证件号。
     /(^|[^0-9.])[1-9][0-9]{14}(?![0-9.Xx])/.test(text) ||
     /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(text) ||
-    /(姓名|身份证|手机号|联系电话|住址|地址|邮箱)(\s*[:：]|\s+\S)/.test(text)
+    /(姓名|身份证|手机号|联系电话|住址|地址|邮箱)(\s*[:：=＝]|\s+\S)/.test(text)
 }
 
 // 自由文本先去掉数字之间的空格和连字符再匹配（138 0013 8000、138-0013-8000、110105 19491231 002X）。
 function hasSensitiveText(value) {
-  var text = String(value || '')
-  return hasSensitivePattern(text) || hasSensitivePattern(text.replace(/([0-9])[\s-]+(?=[0-9])/g, '$1'))
+  var text = String(value || '').replace(/[０-９＠]/g, function (wide) {
+    return String.fromCharCode(wide.charCodeAt(0) - 0xFEE0)
+  })
+  var joined = text.replace(/([0-9])[\s-]+(?=[0-9])/g, '$1')
+  return hasSensitivePattern(text) || hasSensitivePattern(text.replace(/([0-9])[\s-]+(?=[0-9]+(?![0-9]*\.[0-9]{2} ?[元倍]))/g, '$1')) ||
+    (joined !== text && (/1[3-9][0-9]{9}/.test(joined) || hasSensitivePattern(joined))) ||
+    hasSensitivePattern(text.replace(/([0-9])[\s-]+(?=[0-9]+(?![0-9]*\.[0-9]))/g, '$1'))
 }
 
 function safeText(value, maxLength) {

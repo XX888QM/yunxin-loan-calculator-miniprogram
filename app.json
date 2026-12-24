@@ -11,6 +11,9 @@
     "backgroundColorTop": "#031132",
     "backgroundColorBottom": "#ffffff"
   },
+  "singlePage": {
+    "navigationBarFit": "squeezed"
+  },
   "style": "v2",
   "lazyCodeLoading": "requiredComponents",
   "sitemapLocation": "sitemap.json"

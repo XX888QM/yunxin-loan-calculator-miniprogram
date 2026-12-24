@@ -15,6 +15,8 @@ let lastModalOptions
 let readdirShouldFail = false
 let writeFileErrMsg = ''
 const userDataFiles = ['loan-quote-111.pdf', 'loan-schedule-222.pdf', 'manual.pdf', 'loan-quote-note.pdf']
+const unlinkFailPaths = []
+const pageScrollCalls = []
 const localStorage = {}
 global.wx = {
   env: { USER_DATA_PATH: '/tmp' },
@@ -30,6 +32,10 @@ global.wx = {
         else options.success()
       },
       unlink(options) {
+        if (unlinkFailPaths.includes(options.filePath)) {
+          if (options.fail) options.fail()
+          return
+        }
         removedFilePaths.push(options.filePath)
         if (options.success) options.success()
       },
@@ -42,6 +48,7 @@ global.wx = {
   openDocument(options) {
     openedFile = options
     if (openDocumentShouldFail) options.fail()
+    else if (options.success) options.success()
   },
   getStorageSync(key) {
     return localStorage[key]
@@ -54,6 +61,9 @@ global.wx = {
   },
   showToast(options) {
     toastOptions = options
+  },
+  pageScrollTo(options) {
+    pageScrollCalls.push(options)
   },
   showModal(options) {
     lastModalOptions = options
@@ -468,7 +478,7 @@ page.data.actualForm.paymentStructure = 'equalPayment'
 page.data.actualForm.monthlyPayment = '1000'
 const insufficientRate = page.buildActualResult()
 assert.strictEqual(insufficientRate.valid, false)
-assert.ok(insufficientRate.error.includes('现金流不足'))
+assert.strictEqual(insufficientRate.error, '按填写的还款金额，全部还完还不到贷款本金，请核对本金、还款金额和期数')
 
 // 零利率是合法输入；首付和尾款超限必须报错
 page.data.paymentForm = {
@@ -739,6 +749,7 @@ page.data.quoteResult = completeQuote
 page.saveQuoteReport()
 assert.strictEqual(toastOptions.title, '本机历史数据异常，已阻止覆盖')
 assert.strictEqual(localStorage['yunxin-loan-history-v1'], 'not json')
+toastOptions = undefined
 page.removeQuoteHistory({ currentTarget: { dataset: { id: 'missing' } } })
 assert.strictEqual(toastOptions.title, '本机历史数据异常，已阻止覆盖')
 assert.strictEqual(localStorage['yunxin-loan-history-v1'], 'not json')
@@ -1511,7 +1522,7 @@ b3('#73 倍数固定两位小数、按万比例提示两位小数、LPR 结论�
   b3LoanType('home')
   b3Tool('lpr')
   page.fillSample()
-  assert.ok(page.data.lprResult.summaryText.includes('LPR 变为 3.3%，月供'))
+  assert.ok(page.data.lprResult.summaryText.includes('LPR 为 3.3%（执行利率 3.00%），当期还款'))
 })
 
 b3('#7 LPR 加点后执行利率为负时给出准确原因', () => {
@@ -1675,7 +1686,7 @@ b3('#72 空值提示按界面从上到下的顺序', () => {
   b3Tool('flat')
   emptyForm('flatForm', { principal: '', months: '', monthlyFlatRate: '' })
   b3Type('flatForm', 'principal', '200000')
-  assert.strictEqual(page.data.flatResult.error, '请输入平息费率')
+  assert.strictEqual(page.data.flatResult.error, '请输入平息月费率')
 
   b3Tool('actual')
   emptyForm('actualForm', {
@@ -1692,7 +1703,7 @@ b3('#72 空值提示按界面从上到下的顺序', () => {
   emptyForm('comboForm', { commercialPrincipal: '', commercialRate: '', fundPrincipal: '', fundRate: '', years: '' })
   assert.strictEqual(page.data.comboResult.error, '请输入商贷本金或公积金本金')
   b3Type('comboForm', 'commercialPrincipal', '80')
-  assert.strictEqual(page.data.comboResult.error, '请输入商贷利率')
+  assert.strictEqual(page.data.comboResult.error, '请输入商贷年化')
   b3Type('comboForm', 'commercialRate', '3.45')
   assert.strictEqual(page.data.comboResult.error, '请输入贷款年限')
 
@@ -1703,9 +1714,9 @@ b3('#72 空值提示按界面从上到下的顺序', () => {
   b3Type('lprForm', 'initialLpr', '3.6')
   assert.strictEqual(page.data.lprResult.error, '请输入合同加点')
   b3Type('lprForm', 'spreadBps', '-30')
-  assert.strictEqual(page.data.lprResult.error, '请输入重定价起始期数')
+  assert.strictEqual(page.data.lprResult.error, '请输入情景起始期数')
   b3Type('lprForm', 'repriceMonth', '13')
-  assert.strictEqual(page.data.lprResult.error, '请输入情景 LPR')
+  assert.strictEqual(page.data.lprResult.error, '请输入假设调整后 5 年期 LPR')
 
   b3Tool('prepay')
   b3Tap('prepayForm', 'mode', 'quick')
@@ -1777,10 +1788,11 @@ b3('#86 快速估算的提前还款明细接着原合同已还期数排月份', 
     return Math.floor(total / 12) + '-' + String(total % 12 + 1).padStart(2, '0')
   }
   b3LoanType('home')
+  b3Tool('prepay')
+  b3Tap('prepayForm', 'mode', 'quick')
   b3Tool('payment')
   page.setScheduleStart({ detail: { value: '2024-01' } })
   b3Tool('prepay')
-  b3Tap('prepayForm', 'mode', 'quick')
   page.fillSample()
   b3Tap('prepayForm', 'reduceMode', 'payment')
   const rows = page.fullSchedule
@@ -1969,8 +1981,10 @@ b4('#55 本机历史读取失败时显示读取失败、不显示空状态、不
     page.clearQuoteHistory()
     assert.strictEqual(toastOptions.title, '本机历史暂时无法读取，请稍后重试')
     page.data.quoteHistoryId = ''
+    toastOptions = undefined
     page.saveQuoteReport()
     assert.strictEqual(toastOptions.title, '本机历史暂时无法读取，请稍后重试')
+    toastOptions = undefined
     page.removeQuoteHistory({ currentTarget: { dataset: { id: 'any' } } })
     assert.strictEqual(toastOptions.title, '本机历史暂时无法读取，请稍后重试')
   } finally {
@@ -2384,10 +2398,23 @@ b6('#61/#102 公开配置和上传包排除项有测试锁', () => {
     ['folder', 'node_modules'], ['file', 'package.json'], ['file', 'project.private.config.json'],
     ['file', 'project.config.json'], ['file', 'README.md'],
     ['file', 'design-qa.md'], ['file', 'LICENSE'], ['file', 'TRADEMARKS.md'], ['file', '.gitignore'], ['file', '.DS_Store'],
-    ['glob', '**/.DS_Store']
+    ['glob', '**/.DS_Store'], ['suffix', '.md'], ['regexp', '(^|/)\\.[^/]']
   ].forEach(([type, value]) => {
     assert.ok(ignore.some((item) => item.type === type && item.value === value), type + ' ' + value)
   })
+  const dotPath = new RegExp(ignore.filter((item) => item.type === 'regexp')[0].value, 'i')
+  ;['.git/config', '.tmp/a.json', '.hidden.json', 'pages/index/.DS_Store', 'pages/.tmp/a.json', './.tmp/a.json', '/.tmp/a.json'].forEach((file) => {
+    assert.ok(dotPath.test(file), file)
+  })
+  const packed = ['app.js', 'app.json', 'app.wxss', 'sitemap.json', './app.js', '/app.js']
+  const walk = (dir) => fs.readdirSync(path.join(__dirname, '..', dir), { withFileTypes: true }).forEach((entry) => {
+    if (entry.isDirectory()) walk(dir + '/' + entry.name)
+    else if (/\.(?:js|json|wxml|wxss|png)$/.test(entry.name)) packed.push(dir + '/' + entry.name)
+  })
+  ;['pages', 'utils', 'assets'].forEach(walk)
+  assert.ok(packed.length >= 20, String(packed.length))
+  packed.forEach((file) => assert.ok(!dotPath.test(file) && !file.endsWith('.md'), file))
+  assert.strictEqual(ignore.filter((item) => item.type === 'regexp').length, 1)
   // 开发者工具只认这几种类型，写错会被静默忽略。
   ignore.forEach((item) => assert.ok(['folder', 'file', 'suffix', 'prefix', 'regexp', 'glob'].includes(item.type), item.type))
 })
@@ -2604,8 +2631,16 @@ b6('#66/#69 许可为仅限非商业使用，并声明品牌不在授权内', ()
   })
   assert.ok(b6Read('README.md').includes('](TRADEMARKS.md)'))
   const license = b6Read('LICENSE')
+  assert.ok(/^Required Notice: Copyright \(c\) \d{4} /.test(license), 'LICENSE 首行为版权行')
   assert.ok(license.includes('\n# PolyForm Noncommercial License 1.0.0\n') && license.trim().endsWith('requiring one of your licenses.'), 'LICENSE 须为非商业许可原文且末尾不得追加其他声明')
+  assert.ok(!/MIT License|Permission is hereby granted/.test(license))
+  assert.strictEqual(JSON.parse(b6Read('package.json')).license, 'PolyForm-Noncommercial-1.0.0')
+  assert.ok(b6Read('README.md').includes('只限非商业使用') && /noncommercial use only/.test(b6Read('README.md')))
+  assert.ok(!/\bMIT\b/.test(b6Read('README.md') + b6Read('TRADEMARKS.md')))
   assert.ok(!/trademark|商标|云鑫|logo/i.test(license))
+  ;['README.md', 'docs/开发文档.md'].forEach((file) => {
+    assert.ok(!/\/var\/folders|\/private\/tmp/.test(b6Read(file)), file)
+  })
 })
 
 // ---- 复查修复批（R1）----
@@ -2833,7 +2868,7 @@ assert.deepStrictEqual(b6Failures, [])
   assert.strictEqual(result.installmentTotal, (installmentLanded - 150000 + 166000).toFixed(2))
   assert.ok(result.copyText.includes('分期优惠：2000.00 元'))
   assert.ok(result.copyText.includes('分期保险：8000.00 元'))
-  assert.ok(result.copyText.includes('分期必选装/礼包：6000.00 元'))
+  assert.ok(result.copyText.includes('分期必选装：6000.00 元'))
 
   page.data.carCostForm = Object.assign({}, base, { installmentInsurance: '-1' })
   assert.strictEqual(page.buildCarCostResult().valid, false)
@@ -2930,5 +2965,3127 @@ assert.deepStrictEqual(b6Failures, [])
   const engine = require('../utils/loan').calcActualRate(120000, 3333.33, 36, 0, 3000)
   assert.strictEqual(engine.totalFinancingCost, 3000)
 }
+
+{
+  ;[
+    ['openHome', () => page.openHome()],
+    ['startNewQuote', () => page.startNewQuote()],
+    ['transitionQuoteStep', () => page.transitionQuoteStep(2)],
+    ['continueQuote', () => page.continueQuote()],
+    ['openHistory', () => page.openHistory()],
+    ['openTools', () => page.openTools()]
+  ].forEach(([name, step]) => {
+    pageScrollCalls.length = 0
+    step()
+    assert.deepStrictEqual(pageScrollCalls, [{ scrollTop: 0 }], name)
+  })
+  assert.strictEqual(page.data.screenMode, 'tools')
+
+  const clearPdfToast = (failPaths) => {
+    unlinkFailPaths.length = 0
+    failPaths.forEach((filePath) => unlinkFailPaths.push(filePath))
+    removedFilePaths.length = 0
+    toastOptions = undefined
+    modalConfirm = true
+    page.confirmClearExportedPdfs()
+    unlinkFailPaths.length = 0
+    return toastOptions.title
+  }
+  assert.strictEqual(clearPdfToast(['/tmp/loan-quote-111.pdf', '/tmp/loan-schedule-222.pdf']), '已清理 0 份，2 份未清理')
+  assert.deepStrictEqual(removedFilePaths, [])
+  assert.strictEqual(clearPdfToast(['/tmp/loan-schedule-222.pdf']), '已清理 1 份，1 份未清理')
+  assert.deepStrictEqual(removedFilePaths, ['/tmp/loan-quote-111.pdf'])
+  assert.strictEqual(clearPdfToast([]), '已清理 2 份导出PDF')
+  assert.deepStrictEqual(removedFilePaths, ['/tmp/loan-quote-111.pdf', '/tmp/loan-schedule-222.pdf'])
+
+  delete localStorage[historyKey]
+  readyQuote()
+  assert.strictEqual(page.data.quoteResult.valid, true)
+  const realSetStorage = wx.setStorageSync
+  wx.setStorageSync = function () { throw new Error('quota exceeded') }
+  try {
+    toastOptions = undefined
+    page.saveQuoteReport()
+    assert.strictEqual(toastOptions.title, '保存失败，请检查本机存储空间')
+    assert.strictEqual(localStorage[historyKey], undefined)
+    assert.strictEqual(page.data.quoteHistoryId, '')
+  } finally {
+    wx.setStorageSync = realSetStorage
+  }
+  page.saveQuoteReport()
+  assert.strictEqual(toastOptions.title, '已保存到本机')
+  assert.strictEqual(JSON.parse(localStorage[historyKey]).items.length, 1)
+  assert.strictEqual(JSON.parse(localStorage[historyKey]).items[0].id, page.data.quoteHistoryId)
+  delete localStorage[historyKey]
+
+  const landedBase = {
+    cashVehiclePrice: '200000', installmentVehiclePrice: '205000', discount: '5000', purchaseTax: '10000',
+    insurance: '6000', registrationFee: '1000', requiredOptions: '3000', purposeFunding: '150000',
+    totalRepayment: '166000', upfrontFee: '0', periodicFee: '0', upfrontFeePayment: 'cash'
+  }
+  const landedError = (patch) => {
+    page.data.carCostForm = Object.assign({}, landedBase, patch)
+    const result = page.buildCarCostResult()
+    return result.valid ? '' : result.error
+  }
+  assert.strictEqual(landedError({}), '')
+  assert.strictEqual(landedError({ discount: '200000.01' }), '优惠金额不能超过车辆价格')
+  assert.strictEqual(landedError({ installmentDiscount: '205000.01' }), '优惠金额不能超过车辆价格')
+  assert.strictEqual(landedError({ installmentDiscount: '205000', discount: '0', purposeFunding: '10000', totalRepayment: '11000' }), '')
+  assert.strictEqual(landedError({ totalRepayment: '149999.99' }), '合同总还款不能低于实际用于购车的贷款金额')
+  assert.strictEqual(landedError({ totalRepayment: '149000', periodicFee: '999.99' }), '合同总还款不能低于实际用于购车的贷款金额')
+  assert.strictEqual(landedError({ totalRepayment: '149000', periodicFee: '1000' }), '')
+}
+
+const r3bFailures = []
+function r3b(name, fn) {
+  try {
+    fn()
+  } catch (error) {
+    r3bFailures.push(name + '：' + error.message)
+  }
+}
+const r3bEv = (dataset, value) => ({ currentTarget: { dataset }, detail: { value } })
+const r3bPurpose = (purpose) => page.setQuotePurpose(r3bEv({ purpose }))
+const r3bWxml = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8')
+const r3bClipboard = () => {
+  let copied
+  const original = wx.setClipboardData
+  wx.setClipboardData = (options) => { copied = options.data }
+  try {
+    page.copyQuoteReport()
+  } finally {
+    wx.setClipboardData = original
+  }
+  return copied
+}
+
+r3b('F11 报价体检手填的期数来回切换用途后保留', () => {
+  page.startNewQuote()
+  r3bPurpose('home')
+  assert.strictEqual(page.data.quoteForm.months, '360')
+  r3bPurpose('car')
+  assert.strictEqual(page.data.quoteForm.months, '36')
+  r3bPurpose('home')
+  assert.strictEqual(page.data.quoteForm.months, '360')
+  page.nextQuoteStep()
+  quoteInput('principal', '500000')
+  quoteInput('months', '36')
+  page.previousQuoteStep()
+  r3bPurpose('car')
+  assert.strictEqual(page.data.quoteForm.months, '36')
+  r3bPurpose('home')
+  assert.strictEqual(page.data.quoteForm.months, '36')
+  page.nextQuoteStep()
+  page.nextQuoteStep()
+  quoteInput('monthlyPayment', '15000')
+  r1Tap('feeStatus', 'none')
+  page.nextQuoteStep()
+  assert.strictEqual(page.data.quoteStep, 4)
+  assert.strictEqual(page.data.quoteResult.totalFinancingCost, (15000 * 36 - 500000).toFixed(2))
+
+  page.startNewQuote()
+  r3bPurpose('car')
+  page.nextQuoteStep()
+  quoteInput('months', '36')
+  page.previousQuoteStep()
+  r3bPurpose('home')
+  assert.strictEqual(page.data.quoteForm.months, '36')
+  r3bPurpose('car')
+  assert.strictEqual(page.data.quoteForm.months, '36')
+  page.nextQuoteStep()
+  quoteInput('months', '')
+  page.previousQuoteStep()
+  r3bPurpose('home')
+  assert.strictEqual(page.data.quoteForm.months, '360')
+  r3bPurpose('car')
+  assert.strictEqual(page.data.quoteForm.months, '36')
+
+  delete localStorage[historyKey]
+  readyQuote({ purpose: 'home', principal: '500000', months: '36', monthlyPayment: '15000' })
+  page.saveQuoteReport()
+  page.startNewQuote()
+  page.openHistory()
+  page.restoreQuoteHistory(r3bEv({ id: page.data.quoteHistory[0].id }))
+  assert.strictEqual(page.data.quoteStep, 4)
+  page.previousQuoteStep()
+  page.previousQuoteStep()
+  page.previousQuoteStep()
+  assert.strictEqual(page.data.quoteStep, 1)
+  r3bPurpose('car')
+  r3bPurpose('home')
+  assert.strictEqual(page.data.quoteForm.months, '36')
+  delete localStorage[historyKey]
+  page.startNewQuote()
+})
+
+r3b('F11 算月供手填的期数来回切换贷款类型后保留', () => {
+  page.data.screenMode = 'tools'
+  b3LoanType('car')
+  b3LoanType('home')
+  b3Tool('payment')
+  page.fillSample()
+  assert.strictEqual(page.data.paymentForm.months, '360')
+  b3LoanType('car')
+  assert.strictEqual(page.data.paymentForm.months, '36')
+  b3LoanType('home')
+  assert.strictEqual(page.data.paymentForm.months, '360')
+  b3Type('paymentForm', 'principal', '50')
+  b3Type('paymentForm', 'months', '36')
+  const rate = 0.031 / 12
+  const closed = (500000 * rate / (1 - Math.pow(1 + rate, -36))).toFixed(2)
+  assert.strictEqual(page.data.paymentResult.primaryPayment, closed)
+  b3LoanType('car')
+  assert.strictEqual(page.data.paymentForm.months, '36')
+  b3LoanType('home')
+  assert.strictEqual(page.data.paymentForm.months, '36')
+  assert.strictEqual(page.data.paymentForm.principal, '50')
+  assert.strictEqual(page.data.paymentResult.primaryPayment, closed)
+
+  b3LoanType('car')
+  page.fillSample()
+  page.setMonths(r3bEv({ form: 'paymentForm', value: '36' }))
+  b3LoanType('home')
+  assert.strictEqual(page.data.paymentForm.months, '36')
+  b3Type('paymentForm', 'months', '240')
+  b3LoanType('car')
+  assert.strictEqual(page.data.paymentForm.months, '36')
+  b3LoanType('home')
+  assert.strictEqual(page.data.paymentForm.months, '360')
+  b3LoanType('car')
+  page.fillSample()
+})
+
+r3b('F13 报价体检每期还款、尾款、每期费用先归整到分再计算', () => {
+  const yuan = (cents) => {
+    const text = cents.toString().padStart(3, '0')
+    return text.slice(0, -2) + '.' + text.slice(-2)
+  }
+  let result = readyQuote({ monthlyPayment: '6750.555', feeStatus: 'known', upfrontFee: '0', periodicFee: '33.335' })
+  assert.strictEqual(result.valid, true)
+  assert.ok(result.inputLines.includes('每期还款：6750.56 元'))
+  assert.ok(result.inputLines.includes('每期附加费用：33.34 元'))
+  assert.strictEqual(result.totalFinancingCost, yuan((675056n + 3334n) * 36n - 20000000n))
+  assert.strictEqual(result.maxPayment, yuan(675056n + 3334n))
+  assert.strictEqual(result.lastPayment, yuan(675056n + 3334n))
+  const rounded = readyQuote({ monthlyPayment: '6750.56', feeStatus: 'known', upfrontFee: '0', periodicFee: '33.34' })
+  assert.deepStrictEqual(result.raw, rounded.raw)
+  assert.strictEqual(result.copyText, rounded.copyText)
+
+  result = readyQuote({ structure: 'balloon', monthlyPayment: '4000.005', balloonAmount: '60000.005' })
+  assert.strictEqual(result.valid, true)
+  assert.ok(result.inputLines.includes('每期还款：4000.01 元'))
+  assert.ok(result.inputLines.includes('末期尾款：60000.01 元'))
+  assert.strictEqual(result.lastPayment, yuan(400001n + 6000001n))
+  assert.strictEqual(result.totalFinancingCost, yuan(400001n * 36n + 6000001n - 20000000n))
+  const balloonRounded = readyQuote({ structure: 'balloon', monthlyPayment: '4000.01', balloonAmount: '60000.01' })
+  assert.deepStrictEqual(result.raw, balloonRounded.raw)
+  assert.strictEqual(result.copyText, balloonRounded.copyText)
+  assert.strictEqual(readyQuote({ structure: 'balloon', monthlyPayment: '100', balloonAmount: '200000.004' }).error, '')
+  assert.strictEqual(readyQuote({ structure: 'balloon', monthlyPayment: '100', balloonAmount: '200000.005' }).error, '末期尾款不能超过贷款本金')
+
+  result = readyQuote({ principal: '115170.415', structure: 'interestOnly', monthlyPayment: '500.004' })
+  assert.strictEqual(result.valid, true)
+  assert.ok(result.inputLines.includes('贷款本金：115170.42 元'))
+  assert.ok(result.inputLines.includes('每期利息：500.00 元'))
+  assert.strictEqual(result.lastPayment, yuan(50000n + 11517042n))
+  assert.strictEqual(result.totalFinancingCost, yuan(50000n * 36n))
+
+  page.data.quoteComparisons = []
+  page.data.quoteComparisonStash = []
+  readyQuote({ monthlyPayment: '6750', feeStatus: 'known', upfrontFee: '3000', periodicFee: '50' })
+  page.addQuoteComparison()
+  assert.strictEqual(page.data.quoteComparisons.length, 1)
+  toastOptions = undefined
+  readyQuote({ monthlyPayment: '6750.004', feeStatus: 'known', upfrontFee: '3000.004', periodicFee: '50.004' })
+  assert.ok(!page.data.quoteResult.copyText.includes('6750.004'))
+  page.addQuoteComparison()
+  assert.strictEqual(page.data.quoteComparisons.length, 1)
+  assert.strictEqual(toastOptions && toastOptions.title, '这份报价已在对比中')
+  readyQuote({ monthlyPayment: '6750.005', feeStatus: 'known', upfrontFee: '3000', periodicFee: '50' })
+  page.addQuoteComparison()
+  assert.strictEqual(page.data.quoteComparisons.length, 2)
+  page.data.quoteComparisons = []
+
+  delete localStorage[historyKey]
+  readyQuote({ monthlyPayment: '6750' })
+  page.saveQuoteReport()
+  page.previousQuoteStep()
+  quoteInput('monthlyPayment', '6750.004')
+  page.nextQuoteStep()
+  page.saveQuoteReport()
+  assert.strictEqual(page.data.quoteHistory.length, 1)
+  page.previousQuoteStep()
+  quoteInput('monthlyPayment', '6750.005')
+  page.nextQuoteStep()
+  page.saveQuoteReport()
+  assert.strictEqual(page.data.quoteHistory.length, 2)
+  delete localStorage[historyKey]
+  page.startNewQuote()
+})
+
+r3b('F12 复制结果带关键结论，与页面、PDF、历史同一句', () => {
+  delete localStorage[historyKey]
+  const result = readyQuote({ claimedRate: '0.35', claimedRateMode: 'monthly' })
+  const multiple = (Math.round(annuityMonthlyRate(200000, 6750, 36) / 0.0035 * 100) / 100).toFixed(2)
+  assert.strictEqual(multiple, '3.12')
+  assert.ok(result.summaryText.endsWith('约为宣传口径的 ' + multiple + ' 倍'))
+  let lines = r3bClipboard().split('\n')
+  assert.strictEqual(lines[0], '买车贷款报价体检')
+  assert.strictEqual(lines[1], '关键结论：' + result.summaryText)
+  assert.strictEqual(lines.filter((line) => line.includes('倍')).length, 1)
+  assert.strictEqual(captureQuotePdf().conclusion, result.summaryText)
+  page.saveQuoteReport()
+  assert.strictEqual(page.data.quoteHistory[0].summaryText, result.summaryText)
+  delete localStorage[historyKey]
+
+  const unknown = readyQuote({ feeStatus: 'unknown', claimedRate: '0.35', claimedRateMode: 'monthly' })
+  lines = r3bClipboard().split('\n')
+  assert.strictEqual(lines[1], '关键结论：' + unknown.summaryText)
+  assert.ok(!lines[1].includes('倍'))
+  page.startNewQuote()
+})
+
+r3b('F33 费用未核对时成本数字在结果页、历史列表、复制文本、PDF 都带“≥”', () => {
+  delete localStorage[historyKey]
+  const expected = '≥' + (6750 * 36 - 200000).toFixed(2)
+  const unknown = readyQuote({ feeStatus: 'unknown' })
+  assert.strictEqual(unknown.comparable, false)
+  assert.strictEqual(unknown.costValue, expected)
+  assert.strictEqual(unknown.costText, expected + ' 元')
+  const wxmlLines = r3bWxml.split('\n').map((line) => line.trim())
+  const labelAt = wxmlLines.indexOf('<text>{{quoteResult.costLabel}}</text>')
+  assert.ok(labelAt > 0)
+  assert.strictEqual(wxmlLines[labelAt + 1], '<text>{{quoteResult.costValue}}</text>')
+  assert.ok(r3bClipboard().split('\n').includes('已录入成本合计（下限）：' + expected + ' 元'))
+  const pdfCost = captureQuotePdf().costs.find((item) => item.label === '已录入成本合计（下限）')
+  assert.strictEqual(pdfCost.value, expected + ' 元')
+  page.saveQuoteReport()
+  assert.strictEqual(page.data.quoteHistory[0].costLabel, '已录入成本下限')
+  assert.strictEqual(page.data.quoteHistory[0].totalFinancingCost, expected + ' 元')
+  assert.strictEqual(page.data.quoteHistory[0].annualEffectiveRate, unknown.annualEffectiveRate)
+
+  const confirmed = readyQuote()
+  assert.strictEqual(confirmed.costValue, expected.slice(1))
+  assert.strictEqual(confirmed.costText, expected.slice(1) + ' 元')
+  page.saveQuoteReport()
+  assert.strictEqual(page.data.quoteHistory[0].costLabel, '已录入成本')
+  assert.strictEqual(page.data.quoteHistory[0].totalFinancingCost, expected.slice(1) + ' 元')
+  delete localStorage[historyKey]
+  page.startNewQuote()
+})
+
+r3b('F14 本机存储暂时读不到时打开报告提示稍后重试，不说记录不存在', () => {
+  delete localStorage[historyKey]
+  readyQuote()
+  page.saveQuoteReport()
+  page.openHistory()
+  const id = page.data.quoteHistory[0].id
+  const realGetStorage = wx.getStorageSync
+  wx.getStorageSync = function () { throw new Error('storage unavailable') }
+  try {
+    toastOptions = undefined
+    page.restoreQuoteHistory(r3bEv({ id }))
+    assert.strictEqual(toastOptions.title, '本机历史暂时无法读取，请稍后重试')
+    assert.strictEqual(page.data.screenMode, 'history')
+  } finally {
+    wx.getStorageSync = realGetStorage
+  }
+  toastOptions = undefined
+  page.restoreQuoteHistory(r3bEv({ id: 'missing' }))
+  assert.strictEqual(toastOptions.title, '记录不存在或已损坏')
+  assert.strictEqual(page.data.screenMode, 'history')
+  page.restoreQuoteHistory(r3bEv({ id }))
+  assert.strictEqual(page.data.screenMode, 'quote')
+  assert.strictEqual(page.data.quoteStep, 4)
+  delete localStorage[historyKey]
+  page.startNewQuote()
+})
+
+r3b('F15 打开历史报告一次 setData 直接到结果页', () => {
+  const restoreCalls = (id) => {
+    const realSetData = page.setData
+    const calls = []
+    page.setData = function (patch, callback) {
+      calls.push(Object.assign({}, patch))
+      return realSetData.call(this, patch, callback)
+    }
+    pageScrollCalls.length = 0
+    try {
+      page.restoreQuoteHistory(r3bEv({ id }))
+    } finally {
+      page.setData = realSetData
+    }
+    return calls
+  }
+  delete localStorage[historyKey]
+  const saved = readyQuote({ feeStatus: 'known', upfrontFee: '3000', periodicFee: '50', claimedRate: '0.35', claimedRateMode: 'monthly' })
+  page.saveQuoteReport()
+  page.startNewQuote()
+  page.openHistory()
+  const id = page.data.quoteHistory[0].id
+  let calls = restoreCalls(id)
+  assert.strictEqual(calls.length, 1)
+  assert.strictEqual(calls[0].screenMode, 'quote')
+  assert.strictEqual(calls[0].quoteStep, 4)
+  assert.strictEqual(calls[0].quoteResult.valid, true)
+  assert.deepStrictEqual(calls[0].quoteResult.raw, saved.raw)
+  assert.strictEqual(calls[0].quoteResult.copyText, saved.copyText)
+  assert.strictEqual(calls[0].quoteError, '')
+  assert.strictEqual(calls[0].quoteErrorStep, 0)
+  assert.deepStrictEqual(pageScrollCalls, [{ scrollTop: 0 }])
+  assert.strictEqual(page.data.quoteHistoryId, id)
+  assert.strictEqual(page.data.quoteForm.upfrontFee, '3000')
+  page.saveQuoteReport()
+  assert.strictEqual(page.data.quoteHistory.length, 1)
+
+  localStorage[historyKey] = JSON.stringify({ schemaVersion: 1, items: [{
+    schemaVersion: 1, id: 'qpartial', createdAt: Date.now(), loanType: 'car', tool: 'quote', title: '买车报价体检', summary: '',
+    form: { principal: '200000', months: '36', structure: 'equalPayment', feeStatus: 'none' }, amounts: {}
+  }] })
+  page.startNewQuote()
+  page.openHistory()
+  calls = restoreCalls('qpartial')
+  assert.strictEqual(calls.length, 1)
+  assert.strictEqual(calls[0].quoteStep, 3)
+  assert.strictEqual(calls[0].quoteResult.valid, false)
+  assert.strictEqual(calls[0].quoteError, '请输入每期还款')
+  assert.strictEqual(calls[0].quoteErrorStep, 3)
+  assert.deepStrictEqual(pageScrollCalls, [{ scrollTop: 0 }])
+  assert.strictEqual(page.data.quoteForm.principal, '200000')
+  delete localStorage[historyKey]
+  page.startNewQuote()
+})
+
+r3b('U1 记录已满时确认框还开着再点保存无效，结束后复位', () => {
+  delete localStorage[historyKey]
+  const start = Date.UTC(2026, 0, 1)
+  for (let i = 0; i < historyModule.MAX_ITEMS; i += 1) {
+    historyModule.save({ id: 'u1-' + i, createdAt: start + i * 1000, loanType: 'car', tool: 'quote', title: '买车报价体检', summary: '', form: quoteFixture({ monthlyPayment: String(6000 + i) }), amounts: {} })
+  }
+  const realShowModal = wx.showModal
+  const pending = []
+  wx.showModal = (options) => { pending.push(options) }
+  const finish = (options, confirm) => {
+    options.success({ confirm, cancel: !confirm })
+    if (options.complete) options.complete()
+  }
+  const count = (payment) => historyModule.load().filter((item) => item.form.monthlyPayment === payment).length
+  try {
+    readyQuote({ monthlyPayment: '7000' })
+    page.saveQuoteReport()
+    page.saveQuoteReport()
+    assert.strictEqual(pending.length, 1)
+    finish(pending[0], true)
+    assert.strictEqual(toastOptions.title, '已保存到本机')
+    assert.strictEqual(historyModule.load().length, historyModule.MAX_ITEMS)
+    assert.strictEqual(count('7000'), 1)
+    assert.ok(!historyModule.load().some((item) => item.id === 'u1-0'))
+    assert.ok(historyModule.load().some((item) => item.id === 'u1-1'))
+
+    readyQuote({ monthlyPayment: '7100' })
+    page.saveQuoteReport()
+    assert.strictEqual(pending.length, 2)
+    page.saveQuoteReport()
+    assert.strictEqual(pending.length, 2)
+    finish(pending[1], false)
+    assert.strictEqual(count('7100'), 0)
+    assert.ok(historyModule.load().some((item) => item.id === 'u1-1'))
+    page.saveQuoteReport()
+    assert.strictEqual(pending.length, 3)
+    pending[2].fail({ errMsg: 'showModal:fail' })
+    if (pending[2].complete) pending[2].complete()
+    page.saveQuoteReport()
+    assert.strictEqual(pending.length, 4)
+    finish(pending[3], true)
+    assert.strictEqual(count('7100'), 1)
+    assert.ok(!historyModule.load().some((item) => item.id === 'u1-1'))
+    assert.ok(historyModule.load().some((item) => item.id === 'u1-2'))
+  } finally {
+    wx.showModal = realShowModal
+  }
+  delete localStorage[historyKey]
+  page.startNewQuote()
+})
+
+r3b('F35 签约核对清单按文本本身做 wx:key', () => {
+  const line = r3bWxml.split('\n').find((item) => item.includes('wx:for="{{quoteResult.checklist}}"'))
+  assert.ok(line && line.includes('wx:key="*this"'), line)
+  ;[quoteFixture({ feeStatus: 'unknown' }), quoteFixture({ purpose: 'home', principal: '1000000', months: '480', structure: 'interestOnly', monthlyPayment: '3000', feeStatus: 'known', upfrontFee: '0', periodicFee: '0', claimedRate: '3.1', prepayKnown: '' })].forEach((form) => {
+    const checklist = readyQuote(form).checklist
+    assert.ok(checklist.length > 1)
+    assert.strictEqual(new Set(checklist).size, checklist.length)
+  })
+})
+
+r3b('F34 买房报价体检的页面、复制文本、PDF 用房贷措辞，买车文案不变', () => {
+  const carWords = ['车价', 'GPS', '续保押金', '平息换算']
+  const homeForm = (feeStatus) => quoteFixture({
+    purpose: 'home', principal: '1000000', months: '360', monthlyPayment: '4270.16', feeStatus,
+    upfrontFee: feeStatus === 'known' ? '0' : '', periodicFee: feeStatus === 'known' ? '0' : '', claimedRate: '3.1', prepayKnown: ''
+  })
+  ;['unknown', 'none', 'known'].forEach((feeStatus) => {
+    const home = readyQuote(homeForm(feeStatus))
+    assert.strictEqual(home.valid, true, feeStatus)
+    const report = captureQuotePdf()
+    const pdfText = [report.title, report.conclusion].concat(
+      report.inputs, report.costs.map((item) => item.label + item.value), report.checks, report.assumptions
+    ).join('\n')
+    const copied = r3bClipboard()
+    carWords.forEach((word) => {
+      assert.ok(!home.checklist.join('\n').includes(word), feeStatus + ' 清单 ' + word)
+      assert.ok(!copied.includes(word), feeStatus + ' 复制 ' + word)
+      assert.ok(!pdfText.includes(word), feeStatus + ' PDF ' + word)
+    })
+    assert.deepStrictEqual(report.checks, home.checklist)
+  })
+  assert.ok(readyQuote(homeForm('unknown')).checklist.includes('请问清服务费、担保费、评估费、保险和每期附加费用，分别由谁收、何时收。'))
+  assert.ok(readyQuote(homeForm('none')).checklist.includes('你已标记为没有额外费用；签约前仍应确认服务费、评估费、保险是否被单列或强制购买。'))
+  assert.ok(readyQuote({ feeStatus: 'unknown' }).checklist.includes('请问清服务费、担保费、GPS、保险、续保押金和每期附加费用，分别由谁收、何时收。'))
+  assert.ok(readyQuote().checklist.includes('你已标记为没有额外费用；签约前仍应确认服务费、GPS、保险是否被单列或强制购买。'))
+
+  const lines = r3bWxml.split('\n').map((line) => line.trim())
+  const lead = lines.find((line) => line.includes('quote-lead') && line.includes('填写合同贷款本金'))
+  assert.strictEqual(lead, '<text class="quote-lead">填写合同贷款本金：不是{{quoteForm.purpose == \'home\' ? \'房价\' : \'车价\'}}、首付，也不是扣费后到账金额；代扣或计入本金的服务费在下一步填写。</text>')
+  const flatAt = lines.findIndex((line) => line.includes('请到“平息换算”按合同口径核对'))
+  assert.strictEqual(lines[flatAt], '<text class="quote-form-hint" wx:else>合同写“平息”或“月费率”时，不要当作月利率比较；请到“平息换算”按合同口径核对。</text>')
+  assert.ok(lines[flatAt - 1].startsWith('<text class="quote-form-hint" wx:if="{{quoteForm.purpose == \'home\'}}">'), lines[flatAt - 1])
+  assert.ok(!lines[flatAt - 1].includes('平息换算'))
+  const quoteScreen = r3bWxml.slice(r3bWxml.indexOf("screenMode == 'quote'"), r3bWxml.indexOf("screenMode == 'history'"))
+  assert.strictEqual(quoteScreen.split('平息换算').length - 1, 1)
+  assert.strictEqual(quoteScreen.split('车价').length - 1, 1)
+  assert.ok(!quoteScreen.includes('GPS') && !quoteScreen.includes('续保押金'))
+  page.startNewQuote()
+})
+
+r3b('F31 报价对比和历史记录每行带本金、期数、每期还款概要', () => {
+  page.data.quoteComparisons = []
+  page.data.quoteComparisonStash = []
+  delete localStorage[historyKey]
+  const overview = (payment) => '本金 200000.00 元 · 36 期 · 每期还款 ' + payment + '.00 元'
+  ;['6750', '6800', '6900'].forEach((monthlyPayment) => {
+    readyQuote({ monthlyPayment })
+    page.addQuoteComparison()
+    page.saveQuoteReport()
+  })
+  assert.deepStrictEqual(page.data.quoteComparisons.map((row) => row.overviewText), ['6750', '6800', '6900'].map(overview))
+  page.openHistory()
+  assert.deepStrictEqual(page.data.quoteHistory.map((row) => row.overviewText), ['6900', '6800', '6750'].map(overview))
+  const stored = JSON.parse(localStorage[historyKey]).items[0]
+  assert.deepStrictEqual(Object.keys(stored).sort(), ['amounts', 'createdAt', 'form', 'id', 'loanType', 'schemaVersion', 'summary', 'title', 'tool'])
+  assert.strictEqual(stored.title, '买车报价体检')
+  assert.ok(!JSON.stringify(stored).includes('本金 '))
+  page.removeQuoteComparison(r3bEv({ id: page.data.quoteComparisons[0].id }))
+  readyQuote({ monthlyPayment: '6900.00' })
+  toastOptions = undefined
+  page.addQuoteComparison()
+  assert.strictEqual(toastOptions && toastOptions.title, '这份报价已在对比中')
+  assert.strictEqual(page.data.quoteComparisons.length, 2)
+
+  page.data.quoteComparisons = []
+  readyQuote({ structure: 'balloon', monthlyPayment: '4000', balloonAmount: '60000' })
+  page.addQuoteComparison()
+  readyQuote({ structure: 'equalPrincipal', monthlyPayment: '6555.56' })
+  page.addQuoteComparison()
+  assert.deepStrictEqual(page.data.quoteComparisons.map((row) => row.overviewText), [
+    '本金 200000.00 元 · 36 期 · 每期还款 4000.00 元 · 尾款 60000.00 元',
+    '本金 200000.00 元 · 36 期 · 首月还款 6555.56 元'
+  ])
+  page.data.quoteComparisons = []
+  page.data.quoteComparisonStash = []
+
+  delete localStorage[historyKey]
+  const big = readyQuote({ purpose: 'home', principal: '13912345678', months: '10', structure: 'interestOnly', monthlyPayment: '1380013800' })
+  assert.strictEqual(big.valid, true)
+  const costCents = 138001380000n * 10n
+  assert.strictEqual(big.totalFinancingCost, '13800138000.00')
+  assert.strictEqual(BigInt(big.totalFinancingCost.replace('.', '')), costCents)
+  page.saveQuoteReport()
+  assert.strictEqual(page.data.quoteHistory[0].overviewText, '本金 13912345678.00 元 · 10 期 · 每期利息 1380013800.00 元')
+  assert.strictEqual(page.data.quoteHistory[0].summaryText, big.summaryText)
+  assert.ok(page.data.quoteHistory[0].summaryText.includes('13800138000.00 元'))
+  assert.strictEqual(page.data.quoteHistory[0].totalFinancingCost, '13800138000.00 元')
+  assert.strictEqual(page.quoteHistoryRows([{ id: 'h1', loanType: 'car', form: {}, amounts: {} }])[0].overviewText, '')
+  assert.strictEqual(page.quoteHistoryRows([{ id: 'h2', loanType: 'car', amounts: {} }])[0].overviewText, '')
+
+  const lines = r3bWxml.split('\n').map((line) => line.trim())
+  const purposeAt = lines.findIndex((line) => line.startsWith('<text class="quote-compare-purpose">'))
+  assert.strictEqual(lines[purposeAt + 1], '<text class="quote-compare-detail">{{item.overviewText}}</text>')
+  const summaryAt = lines.indexOf('<text class="history-item-summary">{{item.summaryText}}</text>')
+  assert.strictEqual(lines[summaryAt - 1], '<text class="history-item-summary" wx:if="{{item.overviewText}}">{{item.overviewText}}</text>')
+  delete localStorage[historyKey]
+  page.startNewQuote()
+})
+
+assert.deepStrictEqual(r3bFailures, [])
+
+const c1Failures = []
+function c1(name, fn) {
+  try {
+    fn()
+  } catch (error) {
+    c1Failures.push(name + '：' + error.message)
+  }
+}
+const c1Copy = () => {
+  let copied
+  const original = wx.setClipboardData
+  wx.setClipboardData = (options) => { copied = options.data }
+  try {
+    page.copySummary()
+  } finally {
+    wx.setClipboardData = original
+  }
+  return copied
+}
+const c1Cents = (text) => BigInt(String(text).replace('.', ''))
+const c1HalfUp = (numerator, denominator) => (2n * numerator + denominator) / (2n * denominator)
+const c1Money = (cents) => {
+  const text = String(cents).padStart(3, '0')
+  return text.slice(0, -2) + '.' + text.slice(-2)
+}
+const c1Label = (text) => r3bWxml.includes('<text class="label">' + text + '</text>')
+const c1RateNote = '，请核对是否漏了小数点，或把金额填到了这一格'
+page.data.screenMode = 'tools'
+page.data.scheduleStartYm = ''
+
+c1('F9 反推本金只还 1 期时月供取明细第 1 期', () => {
+  b3LoanType('home')
+  b3Tool('budget')
+  page.fillSample()
+  b3Type('budgetForm', 'monthlyBudget', '3200')
+  b3Type('budgetForm', 'months', '1')
+  b3Type('budgetForm', 'annualRate', '24')
+  const result = page.data.budgetResult
+  assert.strictEqual(result.valid, true)
+  const principalCents = 313725n
+  const paymentCents = principalCents + c1HalfUp(principalCents * 24n, 1200n)
+  assert.strictEqual(paymentCents, 320000n)
+  assert.ok(principalCents + 1n + c1HalfUp((principalCents + 1n) * 24n, 1200n) > 320000n)
+  assert.strictEqual(result.principal, c1Money(principalCents))
+  assert.strictEqual(result.primaryPayment, c1Money(paymentCents))
+  assert.strictEqual(page.data.activeScheduleDisplay[0].payment, result.primaryPayment)
+  assert.strictEqual(result.totalPayment, result.primaryPayment)
+  assert.strictEqual(result.summaryText, '大约可贷 3137.25 元，每月月供 3200.00 元')
+  assert.ok(c1Copy().includes('每月月供：3200.00 元'))
+})
+
+c1('F9 尾款等于本金时月供取明细第 1 期，只有 1 期时保留理论月供', () => {
+  b3LoanType('car')
+  b3Tool('balloon')
+  page.fillSample()
+  b3Tap('balloonForm', 'unit', 'yuan')
+  b3Type('balloonForm', 'principal', '1564050')
+  b3Type('balloonForm', 'annualRate', '15.24')
+  b3Type('balloonForm', 'months', '18')
+  b3Type('balloonForm', 'balloonAmount', '1564050')
+  const result = page.data.balloonResult
+  assert.strictEqual(result.valid, true)
+  const interestCents = c1HalfUp(156405000n * 1524n, 120000n)
+  assert.strictEqual(result.monthlyPayment, c1Money(interestCents))
+  assert.strictEqual(result.monthlyPayment, '19863.44')
+  assert.strictEqual(page.data.activeScheduleDisplay[0].payment, result.monthlyPayment)
+  assert.strictEqual(c1Cents(result.monthlyPayment) * 17n + c1Cents(result.lastPayment), c1Cents(result.totalPayment))
+  assert.strictEqual(result.summaryText, '月供 19863.44 元，末期含尾款 ' + result.lastPayment + ' 元')
+  assert.ok(c1Copy().includes('月供：19863.44 元'))
+
+  b3Type('balloonForm', 'principal', '100000')
+  b3Type('balloonForm', 'annualRate', '12')
+  b3Type('balloonForm', 'months', '1')
+  b3Type('balloonForm', 'balloonAmount', '30000')
+  assert.strictEqual(page.data.balloonResult.valid, true)
+  assert.strictEqual(page.data.balloonResult.monthlyPayment, '71000.00')
+  assert.strictEqual(page.data.balloonResult.lastPayment, '101000.00')
+})
+
+c1('F10 按日估算还没选日期是灰色提示，选错才报错', () => {
+  b3ExactPrepay()
+  b3Tap('prepayForm', 'settlementMode', 'daily')
+  b3Type('prepayForm', 'lastSettledDate', '')
+  b3Type('prepayForm', 'prepayDate', '')
+  const hintText = '请选择最近结息日和提前还款日，或改填账单应计利息'
+  assert.strictEqual(page.data.prepayResult.valid, false)
+  assert.strictEqual(page.data.prepayResult.error, hintText)
+  assert.strictEqual(page.data.prepayResult.errorLevel, 'hint')
+  b3Type('prepayForm', 'lastSettledDate', '2026-10-20')
+  assert.strictEqual(page.data.prepayResult.error, hintText)
+  assert.strictEqual(page.data.prepayResult.errorLevel, 'hint')
+  b3Type('prepayForm', 'prepayDate', '2026-10-01')
+  assert.strictEqual(page.data.prepayResult.error, '提前还款日不能早于最近结息日')
+  assert.strictEqual(page.data.prepayResult.errorLevel, 'error')
+  b3Type('prepayForm', 'prepayDate', '2026-11-04')
+  assert.strictEqual(page.data.prepayResult.valid, true)
+  assert.strictEqual(page.data.prepayResult.errorLevel, '')
+})
+
+c1('F16 反推本金填 12 位月供预算不再卡住', () => {
+  b3LoanType('home')
+  b3Tool('budget')
+  page.fillSample()
+  ;[['360', '399999999999'], ['600', '999999999999']].forEach(([months, budget]) => {
+    b3Type('budgetForm', 'months', months)
+    const started = Date.now()
+    b3Type('budgetForm', 'monthlyBudget', budget)
+    assert.ok(Date.now() - started < 1000, months + ' 期 ' + budget + ' 用时 ' + (Date.now() - started) + 'ms')
+    assert.strictEqual(page.data.budgetResult.valid, false)
+    assert.strictEqual(page.data.budgetResult.error, '反推出的可贷本金过大，请核对月供预算和单位（上限 1 万亿元）')
+  })
+  b3Type('budgetForm', 'months', '60')
+  b3Type('budgetForm', 'annualRate', '0.000001')
+  const started = Date.now()
+  b3Type('budgetForm', 'monthlyBudget', '20000000')
+  assert.ok(Date.now() - started < 1000, '极小利率用时 ' + (Date.now() - started) + 'ms')
+  assert.strictEqual(page.data.budgetResult.valid, true)
+  const maxPaymentCents = page.fullSchedule.reduce((max, row) => (c1Cents(row.payment) > max ? c1Cents(row.payment) : max), 0n)
+  assert.ok(maxPaymentCents <= 2000000000n, '最大一期 ' + maxPaymentCents)
+  assert.ok(c1Cents(page.data.budgetResult.principal) <= 2000000000n * 60n)
+  assert.ok(c1Cents(page.data.budgetResult.principal) >= 2000000000n * 60n * 9999n / 10000n)
+})
+
+c1('F16 反推本金每次重算的整表试算次数有上限，不看用时', () => {
+  const engine = require('../utils/loan')
+  const source = b5Read('utils/loan.js')
+  const entry = 'function calcEqualInstallment(principal, annualRatePercent, months) {'
+  assert.strictEqual(source.split(entry).length, 2)
+  const counted = { exports: {} }
+  let plans = 0
+  new Function('module', 'countPlan', source.replace(entry, entry + '\n  countPlan()'))(counted, () => { plans += 1 })
+  const planLimit = 1 + 128 + 53 + 53
+  const realAffordable = engine.calcAffordableLoan
+  engine.calcAffordableLoan = counted.exports.calcAffordableLoan
+  try {
+    b3LoanType('home')
+    b3Tool('budget')
+    page.fillSample()
+    ;[['360', '3.1', '399999999999'], ['600', '3.1', '999999999999'], ['60', '0.000001', '20000000']].forEach(([months, rate, budget]) => {
+      b3Type('budgetForm', 'months', months)
+      b3Type('budgetForm', 'annualRate', rate)
+      plans = 0
+      b3Type('budgetForm', 'monthlyBudget', budget)
+      assert.ok(plans >= 1 && plans <= planLimit, months + ' 期 ' + budget + ' 试算 ' + plans + ' 次')
+    })
+    assert.strictEqual(page.data.budgetResult.valid, true)
+  } finally {
+    engine.calcAffordableLoan = realAffordable
+  }
+})
+
+c1('F17 按比例算首付先归整到分，首付 + 贷款本金 = 总价', () => {
+  ;[['car', '199999.99', '50', '车价'], ['home', '1000000.1', '15', '房价'], ['car', '199999', '50', '车价']].forEach(([loanType, price, ratio, priceLabel]) => {
+    b3LoanType(loanType)
+    b3Tool('payment')
+    page.fillSample()
+    b3Tap('paymentForm', 'unit', 'yuan')
+    b3Tap('paymentForm', 'inputMode', 'price')
+    b3Type('paymentForm', 'carPrice', price)
+    b3Tap('paymentForm', 'downRatio', ratio)
+    const priceCents = c1Cents(Number(price).toFixed(2))
+    const downCents = c1HalfUp(priceCents * BigInt(ratio), 100n)
+    const result = page.data.paymentResult
+    assert.strictEqual(result.valid, true, price)
+    assert.strictEqual(result.loanAmount, c1Money(priceCents - downCents), price)
+    const copied = c1Copy()
+    assert.ok(copied.includes(priceLabel + '：' + c1Money(priceCents) + ' 元'), copied)
+    assert.ok(copied.includes('首付：' + c1Money(downCents) + ' 元'), copied)
+    assert.ok(copied.includes('贷款本金：' + c1Money(priceCents - downCents) + ' 元'), copied)
+    assert.strictEqual(page.data.downRatioAmountHint, '按比例约 ' + c1Money(downCents) + ' 元', price)
+  })
+})
+
+c1('F17 按比例算尾款先归整到分，按元和按万结果一致', () => {
+  b3LoanType('car')
+  b3Tool('balloon')
+  page.fillSample()
+  b3Tap('balloonForm', 'unit', 'yuan')
+  b3Type('balloonForm', 'principal', '745957.39')
+  b3Tap('balloonForm', 'balloonRatio', '50')
+  const balloonCents = c1HalfUp(74595739n * 50n, 100n)
+  assert.strictEqual(balloonCents, 37297870n)
+  const yuanResult = clone(page.data.balloonResult)
+  assert.strictEqual(yuanResult.valid, true)
+  assert.strictEqual(yuanResult.balloonAmount, c1Money(balloonCents))
+  assert.strictEqual(page.data.balloonRatioAmountHint, '按贷款本金的 50% 约 372978.70 元')
+  b3Tap('balloonForm', 'unit', 'wan')
+  assert.strictEqual(page.data.balloonForm.principal, '74.595739')
+  assert.deepStrictEqual(page.data.balloonResult, yuanResult)
+  b3Tap('balloonForm', 'unit', 'yuan')
+  assert.deepStrictEqual(page.data.balloonResult, yuanResult)
+})
+
+c1('F18 落地总价校验顺序与界面从上到下一致', () => {
+  b3LoanType('car')
+  b3Tool('carCost')
+  const fields = ['cashVehiclePrice', 'installmentVehiclePrice', 'discount', 'purchaseTax', 'insurance', 'registrationFee',
+    'requiredOptions', 'installmentDiscount', 'installmentInsurance', 'installmentRequiredOptions', 'purposeFunding',
+    'totalRepayment', 'upfrontFee', 'periodicFee']
+  const order = []
+  r3bWxml.replace(/data-form="carCostForm" data-field="([A-Za-z]+)" bindinput/g, (match, field) => { order.push(field); return match })
+  assert.deepStrictEqual(order, fields)
+  fields.forEach((field) => b3Type('carCostForm', field, ''))
+  b3Tap('carCostForm', 'upfrontFeePayment', 'deducted')
+  const expectError = (field, value, error, level) => {
+    b3Type('carCostForm', field, value)
+    assert.strictEqual(page.data.carCostResult.error, error, field + '=' + value)
+    assert.strictEqual(page.data.carCostResult.errorLevel, level, field + '=' + value)
+  }
+  expectError('cashVehiclePrice', '200000', '请输入分期车价', 'hint')
+  expectError('installmentVehiclePrice', '205000', '请输入实际用于购车的贷款金额', 'hint')
+  expectError('discount', '.', '优惠金额格式不正确', 'error')
+  expectError('discount', '5000', '请输入实际用于购车的贷款金额', 'hint')
+  expectError('purchaseTax', '-1', '购置相关税费不能小于0', 'error')
+  expectError('purchaseTax', '10000', '请输入实际用于购车的贷款金额', 'hint')
+  expectError('installmentInsurance', 'abc', '分期保险格式不正确', 'error')
+  expectError('requiredOptions', '.', '必选装/礼包格式不正确', 'error')
+  expectError('requiredOptions', '3000', '分期保险格式不正确', 'error')
+  expectError('installmentInsurance', '', '请输入实际用于购车的贷款金额', 'hint')
+  expectError('upfrontFee', '.', '请输入实际用于购车的贷款金额', 'hint')
+  expectError('purposeFunding', '150000', '请输入合同总还款', 'hint')
+  expectError('totalRepayment', '166000', '前置费用格式不正确', 'error')
+  expectError('periodicFee', '.', '前置费用格式不正确', 'error')
+  expectError('upfrontFee', '3000', '周期费用合计格式不正确', 'error')
+  expectError('periodicFee', '0', '', '')
+  assert.strictEqual(page.data.carCostResult.valid, true)
+  const cashTotal = 20000000n - 500000n + 1000000n + 300000n
+  const installmentTotal = (20500000n - 500000n + 1000000n + 300000n - 15000000n) + 16600000n
+  assert.strictEqual(page.data.carCostResult.cashTotal, c1Money(cashTotal))
+  assert.strictEqual(page.data.carCostResult.installmentTotal, c1Money(installmentTotal))
+  assert.strictEqual(page.data.carCostResult.differenceFromCash, c1Money(installmentTotal - cashTotal))
+})
+
+c1('F19 快速估算的违约金额不能超过提前归还本金', () => {
+  b3LoanType('home')
+  b3Tool('prepay')
+  b3Tap('prepayForm', 'mode', 'quick')
+  page.fillSample()
+  assert.strictEqual(page.data.prepayForm.unit, 'wan')
+  assert.strictEqual(page.data.prepayForm.prepayAmount, '10')
+  b3Tap('prepayForm', 'penaltyMode', 'amount')
+  b3Type('prepayForm', 'penaltyAmount', '3000')
+  assert.strictEqual(page.data.prepayResult.valid, false)
+  assert.strictEqual(page.data.prepayResult.error, '违约金额不能超过提前归还本金，请核对金额和单位（当前按万填写）')
+  assert.strictEqual(page.data.prepayResult.errorLevel, 'error')
+  b3Type('prepayForm', 'penaltyAmount', '10.0001')
+  assert.strictEqual(page.data.prepayResult.valid, false)
+  b3Type('prepayForm', 'penaltyAmount', '10')
+  assert.strictEqual(page.data.prepayResult.valid, true)
+  assert.strictEqual(page.data.prepayResult.penalty, '100000.00')
+  b3Type('prepayForm', 'penaltyAmount', '0.3')
+  const wanResult = clone(page.data.prepayResult)
+  assert.strictEqual(wanResult.valid, true)
+  assert.strictEqual(wanResult.penalty, '3000.00')
+  assert.strictEqual(c1Cents(wanResult.interestSaved) - 300000n, c1Cents(wanResult.netSaved))
+  b3Tap('prepayForm', 'unit', 'yuan')
+  assert.strictEqual(page.data.prepayForm.penaltyAmount, '3000')
+  assert.deepStrictEqual(page.data.prepayResult, wanResult)
+  b3Type('prepayForm', 'penaltyAmount', '100000.01')
+  assert.strictEqual(page.data.prepayResult.error, '违约金额不能超过提前归还本金，请核对金额和单位（当前按元填写）')
+  b3Type('prepayForm', 'penaltyAmount', '')
+  assert.strictEqual(page.data.prepayResult.valid, true)
+  b3Tap('prepayForm', 'penaltyMode', 'percent')
+  b3Tap('prepayForm', 'unit', 'wan')
+})
+
+c1('F21 落地总价的价差叫“分期落地价差”', () => {
+  b3LoanType('car')
+  b3Tool('carCost')
+  page.fillSample()
+  b3Type('carCostForm', 'installmentVehiclePrice', '200000')
+  b3Type('carCostForm', 'discount', '0')
+  b3Type('carCostForm', 'installmentDiscount', '')
+  b3Type('carCostForm', 'installmentInsurance', '9000')
+  b3Type('carCostForm', 'installmentRequiredOptions', '8000')
+  assert.strictEqual(page.data.carCostResult.valid, true)
+  const landedGap = (900000n + 800000n) - (600000n + 300000n)
+  assert.strictEqual(page.data.carCostResult.pricePremium, c1Money(landedGap))
+  assert.ok(c1Copy().includes('分期落地价差：8000.00 元'))
+  assert.ok(!c1Copy().includes('分期车价差'))
+  assert.ok(r3bWxml.includes('<view class="metric"><text>分期落地价差</text><text>{{carCostResult.pricePremium}}</text></view>'))
+  assert.ok(!r3bWxml.includes('分期车价差'))
+  b3Type('carCostForm', 'installmentInsurance', '')
+  b3Type('carCostForm', 'installmentRequiredOptions', '')
+})
+
+c1('F22 报错用大白话，叫的名字和界面标签一致', () => {
+  b3LoanType('car')
+  b3Tool('actual')
+  page.fillSample()
+  b3Type('actualForm', 'monthlyPayment', '675')
+  assert.strictEqual(page.data.actualResult.error, '按填写的还款金额，全部还完还不到贷款本金，请核对本金、还款金额和期数')
+  b3Type('actualForm', 'monthlyPayment', '0')
+  assert.strictEqual(page.data.actualResult.error, '实际月供必须大于0')
+  assert.ok(c1Label("{{actualForm.paymentStructure == 'interestOnly' ? '每期利息' : '实际月供'}}"))
+  b3Tap('actualForm', 'paymentStructure', 'interestOnly')
+  assert.strictEqual(page.data.actualResult.valid, true)
+  b3Tap('actualForm', 'paymentStructure', 'balloon')
+  b3Type('actualForm', 'balloonAmount', '0')
+  assert.strictEqual(page.data.actualResult.error, '每期还款不能全是 0，请核对填写的还款金额')
+  b3Type('actualForm', 'balloonAmount', '200000')
+  assert.strictEqual(page.data.actualResult.valid, true)
+  b3Tap('actualForm', 'paymentStructure', 'equalPayment')
+  const quoteZero = page.buildQuoteResult(quoteFixture({ monthlyPayment: '0' }))
+  assert.strictEqual(quoteZero.error, '每期还款不能全是 0，请核对填写的还款金额')
+  const quoteShort = page.buildQuoteResult(quoteFixture({ monthlyPayment: '675' }))
+  assert.strictEqual(quoteShort.error, '按填写的还款金额，全部还完还不到贷款本金，请核对本金、还款金额和期数')
+
+  b3LoanType('home')
+  b3Tool('lpr')
+  page.fillSample()
+  ;['合同当前 5 年期 LPR', '情景起始期数', '假设调整后 5 年期 LPR'].forEach((label) => assert.ok(c1Label(label), label))
+  b3Type('lprForm', 'repriceMonth', '361')
+  assert.strictEqual(page.data.lprResult.error, '情景起始期数不能大于360')
+  b3Type('lprForm', 'repriceMonth', '')
+  assert.strictEqual(page.data.lprResult.error, '请输入情景起始期数')
+  b3Type('lprForm', 'repriceMonth', '13')
+  b3Type('lprForm', 'scenarioLpr', '101')
+  assert.strictEqual(page.data.lprResult.error, '假设调整后 5 年期 LPR 不能大于100')
+  b3Type('lprForm', 'scenarioLpr', '')
+  assert.strictEqual(page.data.lprResult.error, '请输入假设调整后 5 年期 LPR')
+  b3Type('lprForm', 'scenarioLpr', '3.3')
+  b3Type('lprForm', 'initialLpr', '')
+  assert.strictEqual(page.data.lprResult.error, '请输入合同当前 5 年期 LPR')
+  b3Type('lprForm', 'initialLpr', '101')
+  assert.strictEqual(page.data.lprResult.error, '合同当前 5 年期 LPR 不能大于100')
+  b3Type('lprForm', 'initialLpr', 'abc')
+  assert.strictEqual(page.data.lprResult.error, '合同当前 5 年期 LPR 格式不正确')
+  b3Type('lprForm', 'initialLpr', '3.6')
+  ;[['0', '合同加点：0 bp'], ['30', '合同加点：+30 bp'], ['-30', '合同加点：-30 bp']].forEach(([spread, line]) => {
+    b3Type('lprForm', 'spreadBps', spread)
+    assert.strictEqual(page.data.lprResult.valid, true, spread)
+    assert.ok(c1Copy().split('\n').includes(line), spread + ' ' + c1Copy())
+  })
+
+  b3Tool('prepay')
+  b3Tap('prepayForm', 'mode', 'quick')
+  page.fillSample()
+  assert.ok(c1Label('提前归还本金'))
+  b3Type('prepayForm', 'prepayAmount', '')
+  assert.strictEqual(page.data.prepayResult.error, '请输入提前归还本金')
+  b3Type('prepayForm', 'prepayAmount', '0')
+  assert.strictEqual(page.data.prepayResult.error, '提前归还本金必须大于0')
+
+  b3LoanType('car')
+  b3Tool('carCost')
+  page.fillSample()
+  assert.ok(c1Label('实际用于购车'))
+  b3Type('carCostForm', 'purposeFunding', '220000.01')
+  b3Type('carCostForm', 'totalRepayment', '240000')
+  assert.strictEqual(page.data.carCostResult.error, '实际用于购车的贷款金额不能超过分期落地价（车价减优惠，加税费、保险、上牌和必选装）')
+  b3Type('carCostForm', 'purposeFunding', '220000')
+  assert.strictEqual(page.data.carCostResult.valid, true)
+  ;[['installmentVehiclePrice', '200000'], ['discount', '0'], ['purchaseTax', '0'], ['insurance', '0'], ['registrationFee', '0'],
+    ['requiredOptions', '0'], ['purposeFunding', '100000'], ['totalRepayment', '100000'], ['upfrontFee', '0'], ['periodicFee', '0']
+  ].forEach(([field, value]) => b3Type('carCostForm', field, value))
+  assert.strictEqual(page.data.carCostResult.valid, true)
+  assert.strictEqual(page.data.carCostResult.differenceFromCash, '0.00')
+  assert.strictEqual(page.data.carCostResult.summaryText, '按已录入项目，分期总支出与全款持平')
+  b3Type('carCostForm', 'totalRepayment', '100000.01')
+  assert.strictEqual(page.data.carCostResult.summaryText, '按已录入项目，分期总支出比全款多 0.01 元')
+})
+
+c1('F23 利率类输入有上限，报错点名界面上的格子，不写“万亿元”', () => {
+  const expectRateLimit = (form, field, result, label, tooHigh, atLimit) => {
+    b3Type(form, field, tooHigh)
+    assert.strictEqual(page.data[result].valid, false, label)
+    assert.strictEqual(page.data[result].error, label + '不能大于' + atLimit + '%' + c1RateNote, label)
+    assert.strictEqual(page.data[result].errorLevel, 'error', label)
+    b3Type(form, field, '10000000000000')
+    assert.strictEqual(page.data[result].error, label + '不能大于' + atLimit + '%' + c1RateNote, label)
+    assert.ok(!page.data[result].error.includes('万亿元'), label)
+  }
+  b3LoanType('car')
+  b3Tool('flat')
+  page.fillSample()
+  assert.ok(c1Label("{{flatForm.rateMode == 'annual' ? '平息年化费率%' : '平息月费率%'}}"))
+  ;['5900', '590', '100.01'].forEach((value) => {
+    b3Type('flatForm', 'monthlyFlatRate', value)
+    assert.strictEqual(page.data.flatResult.valid, false, value)
+    assert.strictEqual(page.data.flatResult.error, '平息月费率不能大于100%' + c1RateNote, value)
+    assert.strictEqual(page.data.flatResult.actualAnnualEffectiveRate, '—', value)
+  })
+  b3Type('flatForm', 'monthlyFlatRate', '60')
+  assert.strictEqual(page.data.flatResult.valid, false)
+  assert.strictEqual(page.data.flatResult.error, '平息月费率折算后的复利年化超过 10000%' + c1RateNote)
+  b3Type('flatForm', 'monthlyFlatRate', '')
+  assert.strictEqual(page.data.flatResult.error, '请输入平息月费率')
+  b3Type('flatForm', 'monthlyFlatRate', '3')
+  assert.strictEqual(page.data.flatResult.valid, true)
+  assert.ok(!JSON.stringify(page.data.flatResult).includes('e+'))
+  b3Tap('flatForm', 'rateMode', 'annual')
+  assert.strictEqual(page.data.flatForm.monthlyFlatRate, '36')
+  assert.strictEqual(page.data.flatResult.valid, true)
+  expectRateLimit('flatForm', 'monthlyFlatRate', 'flatResult', '平息年化费率', '1200.01', '1200')
+  b3Tap('flatForm', 'rateMode', 'monthly')
+
+  b3Tool('payment')
+  page.fillSample()
+  b3Tap('paymentForm', 'method', 'equalPrincipal')
+  expectRateLimit('paymentForm', 'annualRate', 'paymentResult', '年化', '999999999999', '1200')
+  b3Type('paymentForm', 'annualRate', '1200')
+  assert.strictEqual(page.data.paymentResult.valid, true)
+  const firstCents = c1HalfUp(20000000n, 36n) + 20000000n
+  assert.strictEqual(page.data.paymentResult.primaryPayment, c1Money(firstCents))
+  b3Tap('paymentForm', 'rateMode', 'monthly')
+  assert.strictEqual(page.data.paymentForm.annualRate, '100')
+  assert.strictEqual(page.data.paymentResult.valid, true)
+  assert.strictEqual(page.data.paymentResult.primaryPayment, c1Money(firstCents))
+  expectRateLimit('paymentForm', 'annualRate', 'paymentResult', '月利率', '100.01', '100')
+  b3Tap('paymentForm', 'rateMode', 'annual')
+  b3Tap('paymentForm', 'method', 'equalInstallment')
+
+  b3Tool('balloon')
+  page.fillSample()
+  expectRateLimit('balloonForm', 'annualRate', 'balloonResult', '年化', '1201', '1200')
+  b3Tool('actual')
+  page.fillSample()
+  assert.ok(c1Label("标注{{actualForm.claimedRateMode == 'monthly' ? '月利率%' : '年利率%'}}"))
+  expectRateLimit('actualForm', 'claimedMonthlyRate', 'actualResult', '标注月利率', '100.5', '100')
+  b3Tap('actualForm', 'claimedRateMode', 'annual')
+  expectRateLimit('actualForm', 'claimedMonthlyRate', 'actualResult', '标注年利率', '1201', '1200')
+  b3Tap('actualForm', 'claimedRateMode', 'monthly')
+
+  b3LoanType('home')
+  b3Tool('combo')
+  page.fillSample()
+  assert.ok(c1Label("商贷{{comboForm.rateMode == 'monthly' ? '月利率' : '年化'}}"))
+  assert.ok(c1Label("公积金{{comboForm.rateMode == 'monthly' ? '月利率' : '年化'}}"))
+  expectRateLimit('comboForm', 'commercialRate', 'comboResult', '商贷年化', '1201', '1200')
+  b3Type('comboForm', 'commercialRate', '3.45')
+  expectRateLimit('comboForm', 'fundRate', 'comboResult', '公积金年化', '1201', '1200')
+  b3Type('comboForm', 'fundRate', '')
+  assert.strictEqual(page.data.comboResult.error, '请输入公积金年化')
+  b3Tap('comboForm', 'rateMode', 'monthly')
+  assert.strictEqual(page.data.comboResult.error, '请输入公积金月利率')
+  b3Tap('comboForm', 'rateMode', 'annual')
+  b3Tool('budget')
+  page.fillSample()
+  expectRateLimit('budgetForm', 'annualRate', 'budgetResult', '年化', '1201', '1200')
+  b3Tool('prepay')
+  b3Tap('prepayForm', 'mode', 'quick')
+  page.fillSample()
+  expectRateLimit('prepayForm', 'annualRate', 'prepayResult', '年化', '1201', '1200')
+  b3ExactPrepay()
+  expectRateLimit('prepayForm', 'annualRate', 'prepayResult', '年化', '1201', '1200')
+  b3Tap('prepayForm', 'mode', 'quick')
+
+  const quoteHigh = page.buildQuoteResult(quoteFixture({ claimedRate: '1201', claimedRateMode: 'annual' }))
+  assert.strictEqual(quoteHigh.error, '合同或宣传标注利率不能大于1200%' + c1RateNote)
+  const quoteMonthlyHigh = page.buildQuoteResult(quoteFixture({ claimedRate: '10000000000000', claimedRateMode: 'monthly' }))
+  assert.strictEqual(quoteMonthlyHigh.error, '合同或宣传标注利率不能大于100%' + c1RateNote)
+  assert.strictEqual(page.buildQuoteResult(quoteFixture({ claimedRate: '1200', claimedRateMode: 'annual' })).valid, true)
+})
+
+c1('F27 带逗号的输入只认规范千分位，其余按格式不对报错', () => {
+  b3LoanType('home')
+  b3Tool('payment')
+  page.fillSample()
+  const monthlyRate = 0.031 / 12
+  const expected = (Math.round(1000000 * monthlyRate / (1 - Math.pow(1 + monthlyRate, -360)) * 100) / 100).toFixed(2)
+  assert.strictEqual(expected, '4270.16')
+  assert.strictEqual(page.data.paymentResult.primaryPayment, expected)
+  ;['3,1', ',', '，', '3，1', '3,10', '0,031', '1e1', '0x3', 'Infinity', '3..1', '.'].forEach((value) => {
+    b3Type('paymentForm', 'annualRate', value)
+    assert.strictEqual(page.data.paymentResult.valid, false, value)
+    assert.strictEqual(page.data.paymentResult.error, '年化格式不正确', value)
+    assert.strictEqual(page.data.paymentResult.errorLevel, 'error', value)
+  })
+  b3Type('paymentForm', 'annualRate', '3.1')
+  ;['1,5', '1,00', '10,0', '1,0000', ',100', '100,'].forEach((value) => {
+    b3Type('paymentForm', 'principal', value)
+    assert.strictEqual(page.data.paymentResult.error, '贷款本金格式不正确', value)
+  })
+  b3Type('paymentForm', 'principal', '1,5')
+  b3Tap('paymentForm', 'unit', 'yuan')
+  assert.strictEqual(page.data.paymentForm.principal, '1,5')
+  assert.strictEqual(page.data.paymentResult.error, '贷款本金格式不正确')
+  ;[['1,000,000', '1000000.00'], ['1,000,000.', '1000000.00'], ['1000000', '1000000.00']].forEach(([value, loanAmount]) => {
+    b3Type('paymentForm', 'principal', value)
+    assert.strictEqual(page.data.paymentResult.valid, true, value)
+    assert.strictEqual(page.data.paymentResult.loanAmount, loanAmount, value)
+    assert.strictEqual(page.data.paymentResult.primaryPayment, expected, value)
+  })
+  b3Type('paymentForm', 'principal', '1,234,567.89')
+  assert.strictEqual(page.data.paymentResult.loanAmount, '1234567.89')
+  ;['1000,000', '1,000,00', '1,000.000,1'].forEach((value) => {
+    b3Type('paymentForm', 'principal', value)
+    assert.strictEqual(page.data.paymentResult.error, '贷款本金格式不正确', value)
+  })
+  b3Tap('paymentForm', 'inputMode', 'price')
+  b3Type('paymentForm', 'carPrice', '3,1')
+  b3Tap('paymentForm', 'downRatio', '20')
+  assert.strictEqual(page.data.paymentResult.error, '房价格式不正确')
+  assert.strictEqual(page.data.downRatioAmountHint, '')
+  b3Type('paymentForm', 'carPrice', '1,000,000')
+  assert.strictEqual(page.data.paymentResult.loanAmount, '800000.00')
+  assert.strictEqual(page.data.downRatioAmountHint, '按比例约 200000.00 元')
+  b3Tap('paymentForm', 'inputMode', 'loan')
+  b3Tap('paymentForm', 'unit', 'wan')
+
+  const unknownFees = page.buildQuoteResult(quoteFixture({ feeStatus: 'known', upfrontFee: '', periodicFee: '' }))
+  assert.strictEqual(unknownFees.valid, true)
+  assert.strictEqual(unknownFees.comparable, false)
+  const commaFees = page.buildQuoteResult(quoteFixture({ feeStatus: 'known', upfrontFee: ',', periodicFee: ',' }))
+  assert.strictEqual(commaFees.valid, false)
+  assert.strictEqual(commaFees.error, '前置费用格式不正确')
+  const commaPeriodic = page.buildQuoteResult(quoteFixture({ feeStatus: 'known', upfrontFee: '0', periodicFee: ',' }))
+  assert.strictEqual(commaPeriodic.error, '每期费用格式不正确')
+  const grouped = page.buildQuoteResult(quoteFixture({ feeStatus: 'known', upfrontFee: '1,234.5', periodicFee: '0' }))
+  const plain = page.buildQuoteResult(quoteFixture({ feeStatus: 'known', upfrontFee: '1234.5', periodicFee: '0' }))
+  assert.strictEqual(grouped.valid, true)
+  assert.strictEqual(grouped.annualEffectiveRate, plain.annualEffectiveRate)
+  assert.strictEqual(grouped.totalFinancingCost, plain.totalFinancingCost)
+
+  b3Tap('paymentForm', 'method', 'equalPrincipal')
+  b3Type('paymentForm', 'principal', '100')
+  ;['1,125', '1,000', '1,200.5'].forEach((value) => {
+    b3Type('paymentForm', 'annualRate', value)
+    assert.strictEqual(page.data.paymentResult.valid, false, value)
+    assert.strictEqual(page.data.paymentResult.error, '年化格式不正确', value)
+  })
+  assert.strictEqual(page.buildQuoteResult(quoteFixture({ claimedRate: '1,125' })).error, '合同或宣传标注利率格式不正确')
+  b3Type('paymentForm', 'annualRate', '0.00001')
+  const tinyRateResult = clone(page.data.paymentResult)
+  assert.strictEqual(tinyRateResult.valid, true)
+  b3Tap('paymentForm', 'rateMode', 'monthly')
+  assert.strictEqual(page.data.paymentForm.annualRate, '0.000000833333')
+  assert.strictEqual(page.data.paymentResult.valid, true)
+  assert.strictEqual(page.data.paymentResult.primaryPayment, tinyRateResult.primaryPayment)
+  assert.strictEqual(page.data.paymentResult.totalInterest, tinyRateResult.totalInterest)
+  b3Tap('paymentForm', 'rateMode', 'annual')
+  assert.strictEqual(page.data.paymentForm.annualRate, '0.00001')
+  b3Tap('paymentForm', 'unit', 'yuan')
+  b3Type('paymentForm', 'principal', '0.001')
+  b3Tap('paymentForm', 'unit', 'wan')
+  assert.strictEqual(page.data.paymentForm.principal, '0.0000001')
+  assert.strictEqual(page.data.paymentResult.error, '贷款本金必须大于0')
+  b3Tap('paymentForm', 'method', 'equalInstallment')
+  page.fillSample()
+
+  b3Tool('lpr')
+  page.fillSample()
+  b3Type('lprForm', 'spreadBps', '-3,0')
+  assert.strictEqual(page.data.lprResult.error, '合同加点格式不正确')
+  b3Type('lprForm', 'spreadBps', '+30')
+  assert.strictEqual(page.data.lprResult.valid, true)
+  b3Type('lprForm', 'spreadBps', '-30')
+})
+
+c1('F28 复制文本里的利率写解析后的数，不照抄输入', () => {
+  b3LoanType('car')
+  b3Tool('payment')
+  page.fillSample()
+  ;[['3.', '年化：3%'], ['.5', '年化：0.5%'], ['013.140', '年化：13.14%'], ['13.14', '年化：13.14%'], ['0', '年化：0%']].forEach(([value, line]) => {
+    b3Type('paymentForm', 'annualRate', value)
+    assert.strictEqual(page.data.paymentResult.valid, true, value)
+    assert.ok(c1Copy().split('\n').includes(line), value + ' ' + c1Copy())
+  })
+  b3Tap('paymentForm', 'rateMode', 'monthly')
+  assert.ok(c1Copy().split('\n').includes('月利率：0%'))
+  b3Type('paymentForm', 'annualRate', '0.258333333333')
+  assert.ok(c1Copy().split('\n').includes('月利率：0.258333333333%'))
+  b3Tap('paymentForm', 'rateMode', 'annual')
+
+  b3Tool('flat')
+  page.fillSample()
+  b3Type('flatForm', 'monthlyFlatRate', '.3')
+  assert.ok(c1Copy().split('\n').includes('平息月费率：0.3%'), c1Copy())
+  b3Tool('actual')
+  page.fillSample()
+  b3Type('actualForm', 'claimedMonthlyRate', '.3')
+  assert.ok(c1Copy().split('\n').includes('对外月息：0.3%'), c1Copy())
+  b3Type('actualForm', 'claimedMonthlyRate', '0.59')
+  assert.ok(c1Copy().split('\n').includes('对外月息：0.59%'), c1Copy())
+
+  b3LoanType('home')
+  b3Tool('combo')
+  page.fillSample()
+  b3Type('comboForm', 'commercialRate', '3.450')
+  b3Type('comboForm', 'fundPrincipal', '0')
+  b3Type('comboForm', 'fundRate', '.')
+  assert.strictEqual(page.data.comboResult.valid, true)
+  const lines = c1Copy().split('\n')
+  assert.ok(lines.includes('商贷：800000.00 元，年化：3.45%'), lines.join('|'))
+  assert.ok(lines.includes('公积金：0.00 元'), lines.join('|'))
+  b3Type('comboForm', 'fundPrincipal', '40')
+  b3Type('comboForm', 'fundRate', '2.85')
+  assert.ok(c1Copy().split('\n').includes('公积金：400000.00 元，年化：2.85%'))
+  const quoteCopy = page.buildQuoteResult(quoteFixture({ claimedRate: '.5', claimedRateMode: 'monthly' })).copyText
+  assert.ok(quoteCopy.split('\n').includes('对外月息：0.5%'), quoteCopy)
+})
+
+assert.deepStrictEqual(c1Failures, [])
+
+const c2Failures = []
+function c2(name, fn) {
+  try {
+    fn()
+  } catch (error) {
+    c2Failures.push(name + '：' + error.message)
+  }
+}
+const c2Pristine = (() => {
+  const savedPage = global.Page
+  const file = require.resolve('../pages/index/index.js')
+  let fresh
+  global.Page = (config) => { fresh = config }
+  delete require.cache[file]
+  require(file)
+  global.Page = savedPage
+  return clone(fresh.data)
+})()
+const c2Tools = [
+  ['car', 'payment'], ['car', 'actual'], ['car', 'flat'], ['car', 'balloon'], ['car', 'carCost'],
+  ['home', 'payment'], ['home', 'combo'], ['home', 'budget'], ['home', 'prepay'], ['home', 'lpr']
+]
+const c2Open = (loanType, tool) => {
+  b3LoanType(loanType)
+  b3Tool(tool)
+}
+const c2Lines = () => c1Copy().split('\n')
+const c2PdfTexts = (buffer) => {
+  const texts = []
+  Buffer.from(new Uint8Array(buffer)).toString('latin1').replace(/BT ([\s\S]*?) ET\n/g, (all, block) => {
+    let text = ''
+    block.replace(/<([0-9A-F]*)> Tj|\(((?:\\[\s\S]|[^\\)])*)\) Tj/g, (run, hex, literal) => {
+      if (hex === undefined) text += literal.replace(/\\([\s\S])/g, '$1')
+      else for (let i = 0; i < hex.length; i += 4) text += String.fromCharCode(parseInt(hex.slice(i, i + 4), 16))
+      return run
+    })
+    texts.push(text)
+    return all
+  })
+  return texts
+}
+page.data.screenMode = 'tools'
+page.setScheduleStart({ detail: { value: '' } })
+
+c2('U2 一键示例填完后表单字段与初始一致', () => {
+  c2Tools.forEach(([loanType, tool]) => {
+    c2Open(loanType, tool)
+    page.fillSample()
+    const formName = tool + 'Form'
+    assert.deepStrictEqual(Object.keys(page.data[formName]).sort(), Object.keys(c2Pristine[formName]).sort(), loanType + '/' + tool)
+    Object.keys(page.data[formName]).forEach((key) => assert.strictEqual(typeof page.data[formName][key], 'string', formName + '.' + key))
+  })
+  c2Open('car', 'carCost')
+  b3Type('carCostForm', 'installmentInsurance', '8000')
+  assert.strictEqual(page.data.carCostResult.installmentTotal, (205000 - 5000 + 10000 + 8000 + 1000 + 3000 - 150000 + 166000).toFixed(2))
+  page.fillSample()
+  ;['installmentDiscount', 'installmentInsurance', 'installmentRequiredOptions'].forEach((field) => {
+    assert.strictEqual(page.data.carCostForm[field], '', field)
+  })
+  assert.strictEqual(page.data.carCostResult.installmentTotal, (205000 - 5000 + 10000 + 6000 + 1000 + 3000 - 150000 + 166000).toFixed(2))
+})
+
+c2('F30 一键示例覆盖已填内容前先确认，空表单直接填', () => {
+  const blank = (formName) => {
+    page.setData({ [formName]: clone(c2Pristine[formName]) })
+    page.recalculate()
+  }
+  c2Tools.forEach(([loanType, tool]) => {
+    const formName = tool + 'Form'
+    c2Open(loanType, tool)
+    blank(formName)
+    Object.keys(c2Pristine[formName]).forEach((key) => {
+      if (c2Pristine[formName][key] !== '') page.data[formName][key] = '另一个选项'
+    })
+    lastModalOptions = undefined
+    page.fillSample()
+    assert.strictEqual(lastModalOptions, undefined, loanType + '/' + tool + ' 只改了选项不该弹窗')
+    blank(formName)
+    page.fillSample()
+    assert.strictEqual(lastModalOptions, undefined, loanType + '/' + tool + ' 空表单不该弹窗')
+    assert.strictEqual(page.data[tool + 'Result'].valid, true, loanType + '/' + tool)
+    page.fillSample()
+    assert.strictEqual(lastModalOptions, undefined, loanType + '/' + tool + ' 已是示例不该弹窗')
+  })
+
+  c2Open('car', 'carCost')
+  b3Type('carCostForm', 'cashVehiclePrice', '123400')
+  b3Type('carCostForm', 'installmentInsurance', '8000')
+  modalConfirm = false
+  try {
+    page.fillSample()
+  } finally {
+    modalConfirm = true
+  }
+  assert.ok(lastModalOptions, '已填内容时要先弹确认')
+  assert.strictEqual(lastModalOptions.title, '用示例覆盖已填内容？')
+  assert.ok(lastModalOptions.confirmText.length <= 4 && lastModalOptions.cancelText.length <= 4)
+  assert.strictEqual(page.data.carCostForm.cashVehiclePrice, '123400')
+  assert.strictEqual(page.data.carCostForm.installmentInsurance, '8000')
+  lastModalOptions = undefined
+  page.fillSample()
+  assert.ok(lastModalOptions)
+  assert.strictEqual(page.data.carCostForm.cashVehiclePrice, '200000')
+  assert.strictEqual(page.data.carCostForm.installmentInsurance, '')
+
+  c2Open('home', 'prepay')
+  blank('prepayForm')
+  b3Type('prepayForm', 'lastSettledDate', '2026-01-05')
+  lastModalOptions = undefined
+  modalConfirm = false
+  try {
+    page.fillSample()
+  } finally {
+    modalConfirm = true
+  }
+  assert.ok(lastModalOptions, '只选了日期也算已填')
+  assert.strictEqual(page.data.prepayForm.lastSettledDate, '2026-01-05')
+  assert.strictEqual(page.data.prepayForm.principal, '')
+  page.fillSample()
+  assert.strictEqual(page.data.prepayForm.principal, '100')
+
+  c2Open('car', 'payment')
+  blank('paymentForm')
+  b3Type('paymentForm', 'principal', '88888')
+  const savedShowModal = wx.showModal
+  wx.showModal = undefined
+  try {
+    page.fillSample()
+  } finally {
+    wx.showModal = savedShowModal
+  }
+  assert.strictEqual(page.data.paymentForm.principal, '200000')
+})
+
+c2('F25 首期年月可以清除，回到按期数显示，PDF 也不带月份', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  page.setScheduleStart({ detail: { value: '2026-01' } })
+  assert.strictEqual(page.data.activeScheduleDisplay[0].label, '2026-01')
+  assert.strictEqual(captureSchedulePdf().startMonth, '2026-01')
+  assert.strictEqual(typeof page.clearScheduleStart, 'function')
+  page.clearScheduleStart({ currentTarget: { dataset: {} }, detail: { x: 10, y: 20 } })
+  assert.strictEqual(page.data.scheduleStartYm, '')
+  assert.deepStrictEqual(page.data.activeScheduleDisplay.map((row) => row.label), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'])
+  assert.strictEqual(page.fullSchedule[35].label, '36')
+  const exported = captureSchedulePdf()
+  assert.strictEqual(exported.startMonth, '')
+  assert.strictEqual(exported.rows[0].label, '1')
+  const texts = c2PdfTexts(writtenFile.data)
+  assert.ok(texts.includes('期数') && !texts.includes('月份'))
+  assert.ok(!texts.some((text) => /^20\d\d-\d\d$/.test(text)))
+
+  const wxml = b5Read('pages/index/index.wxml')
+  const entry = wxml.split('\n').find((line) => line.includes('bindtap="clearScheduleStart"'))
+  assert.ok(entry, '明细区要有清除首期年月的入口')
+  assert.ok(entry.includes('wx:if="{{scheduleStartYm}}"'), entry)
+  assert.ok(entry.includes('aria-role="button"'), entry)
+  assert.ok(/class="[^"]*\bschedule-pill\b[^"]*"/.test(entry), entry)
+  assert.ok(entry.includes('按期数'), entry)
+  assert.strictEqual(b5Decl('.schedule-reset', 'margin-bottom'), '14rpx')
+  const schedule = b5Blocks(wxml, '<view class="schedule"')[0]
+  assert.ok(schedule.includes(entry.trim()))
+  assert.ok(schedule.indexOf('bindtap="clearScheduleStart"') > schedule.indexOf('class="schedule-head"'))
+})
+
+c2('F32 导出进行中不重复写文件，成功或失败后都能再导出', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  const savedFileSystem = wx.getFileSystemManager
+  const savedOpen = wx.openDocument
+  const writes = []
+  const opens = []
+  const removed = []
+  wx.getFileSystemManager = () => ({
+    writeFile(options) { writes.push(options) },
+    unlink(options) { removed.push(options.filePath) }
+  })
+  wx.openDocument = (options) => { opens.push(options) }
+  try {
+    page.exportSchedulePdf()
+    page.exportSchedulePdf()
+    assert.strictEqual(writes.length, 1, '写文件期间再点不该重复写')
+    writes[0].success()
+    assert.strictEqual(opens.length, 1)
+    page.exportSchedulePdf()
+    assert.strictEqual(writes.length, 1, '打开预览期间再点不该重复写')
+    opens[0].success()
+    page.exportSchedulePdf()
+    assert.strictEqual(writes.length, 2, '导出成功后可以再导出')
+    toastOptions = undefined
+    writes[1].fail({ errMsg: 'writeFile:fail' })
+    assert.strictEqual(toastOptions.title, '导出失败')
+    page.exportSchedulePdf()
+    assert.strictEqual(writes.length, 3, '写文件失败后可以再导出')
+    writes[2].success()
+    toastOptions = undefined
+    opens[1].fail()
+    assert.strictEqual(toastOptions.title, '打开PDF失败')
+    assert.deepStrictEqual(removed, [writes[2].filePath])
+    page.exportSchedulePdf()
+    assert.strictEqual(writes.length, 4, '打开失败后可以再导出')
+    writes[3].success()
+    opens[2].success()
+
+    readyQuote({ monthlyPayment: '6750', feeStatus: 'none' })
+    page.exportQuoteReport()
+    page.exportSchedulePdf()
+    page.exportQuoteReport()
+    assert.strictEqual(writes.length, 5, '两个导出共用同一个进行中标记')
+    assert.ok(/loan-quote-\d+\.pdf$/.test(writes[4].filePath))
+    writes[4].success()
+    opens[3].success()
+  } finally {
+    wx.getFileSystemManager = savedFileSystem
+    wx.openDocument = savedOpen
+    page.exportingPdf = false
+    page.data.screenMode = 'tools'
+  }
+  writtenFile = undefined
+  page.exportSchedulePdf()
+  assert.ok(writtenFile && /loan-schedule-\d+\.pdf$/.test(writtenFile.filePath))
+})
+
+c2('F24 输入时只格式化页面显示的前 12 行，导出 PDF 时才格式化全量明细', () => {
+  c2Open('home', 'payment')
+  page.fillSample()
+  b3Type('paymentForm', 'months', '600')
+  const loanModule = require('../utils/loan')
+  const realFormat = loanModule.formatMoney
+  let calls = 0
+  let exported
+  loanModule.formatMoney = function () {
+    calls += 1
+    return realFormat.apply(this, arguments)
+  }
+  try {
+    b3Type('paymentForm', 'annualRate', '3.2')
+    assert.strictEqual(page.data.scheduleTotalCount, 600)
+    assert.ok(calls <= 100, '按一次键格式化了 ' + calls + ' 次金额')
+    calls = 0
+    exported = captureSchedulePdf()
+    assert.ok(calls >= 600 * 4, '导出时格式化了 ' + calls + ' 次金额')
+  } finally {
+    loanModule.formatMoney = realFormat
+  }
+  assert.strictEqual(page.fullSchedule.length, 600)
+  assert.strictEqual(exported.rows, page.fullSchedule)
+  assert.strictEqual(page.data.fullSchedule, undefined)
+  const display = page.data.activeScheduleDisplay
+  assert.strictEqual(display.length, 12)
+  assert.deepStrictEqual(clone(display), display.map((row, index) => ({
+    month: index + 1,
+    label: String(index + 1),
+    payment: page.fullSchedule[index].payment,
+    principal: page.fullSchedule[index].principal,
+    interest: page.fullSchedule[index].interest,
+    balance: page.fullSchedule[index].balance
+  })))
+
+  const rate = 0.032 / 12
+  const payment = BigInt(Math.round(1000000 * rate / (1 - Math.pow(1 + rate, -600)) * 100))
+  let balance = 100000000n
+  let paid = 0n
+  exported.rows.forEach((row, index) => {
+    const interest = c1HalfUp(balance * 32n, 12000n)
+    const last = index === 599
+    const principal = last ? balance : payment - interest
+    balance -= principal
+    paid += principal + interest
+    assert.strictEqual(row.label, String(index + 1))
+    assert.strictEqual(row.interest, c1Money(interest), '第 ' + (index + 1) + ' 期利息')
+    assert.strictEqual(row.principal, c1Money(principal), '第 ' + (index + 1) + ' 期本金')
+    assert.strictEqual(row.payment, c1Money(principal + interest), '第 ' + (index + 1) + ' 期还款')
+    assert.strictEqual(row.balance, c1Money(balance), '第 ' + (index + 1) + ' 期余额')
+  })
+  assert.strictEqual(page.data.paymentResult.totalPayment, c1Money(paid))
+  const texts = c2PdfTexts(writtenFile.data)
+  assert.ok(texts.includes(exported.rows[599].payment))
+  assert.ok(texts.includes('600'))
+  b3Type('paymentForm', 'months', '360')
+  b3Type('paymentForm', 'annualRate', '3.1')
+})
+
+c2('F29 LPR 一句话结论给出调整后的当期还款和差额', () => {
+  c2Open('home', 'lpr')
+  page.fillSample()
+  const annuity = (cents, monthlyRate, months) => BigInt(Math.round(Number(cents) / 100 * monthlyRate / (1 - Math.pow(1 + monthlyRate, -months)) * 100))
+  const firstPayment = annuity(100000000n, 0.033 / 12, 360)
+  let balance = 100000000n
+  for (let i = 0; i < 12; i += 1) balance -= firstPayment - c1HalfUp(balance * 33n, 12000n)
+  const downPayment = annuity(balance, 0.03 / 12, 348)
+  assert.strictEqual(c1Money(downPayment), '4220.45')
+  assert.strictEqual(page.data.lprResult.repricePayment, c1Money(downPayment))
+  assert.strictEqual(page.data.lprResult.summaryText,
+    '假设第 13 期起 LPR 为 3.3%（执行利率 3.00%），当期还款 ' + c1Money(downPayment) + ' 元，比原利率同期少 ' + c1Money(firstPayment - downPayment) + ' 元')
+
+  b3Type('lprForm', 'scenarioLpr', '3.9')
+  const upPayment = annuity(balance, 0.036 / 12, 348)
+  assert.strictEqual(page.data.lprResult.summaryText,
+    '假设第 13 期起 LPR 为 3.9%（执行利率 3.60%），当期还款 ' + c1Money(upPayment) + ' 元，比原利率同期多 ' + c1Money(upPayment - firstPayment) + ' 元')
+
+  b3Type('lprForm', 'scenarioLpr', '3.60')
+  assert.strictEqual(page.data.lprResult.paymentChange, '0.00')
+  assert.strictEqual(page.data.lprResult.summaryText,
+    '假设第 13 期起 LPR 为 3.6%（执行利率 3.30%），当期还款 ' + c1Money(firstPayment) + ' 元，与原利率同期相同')
+
+  b3Tap('lprForm', 'method', 'equalPrincipal')
+  b3Type('lprForm', 'scenarioLpr', '3.3')
+  const remaining = 100000000n - c1HalfUp(100000000n * 12n, 360n)
+  const interestGap = c1HalfUp(remaining * 33n, 12000n) - c1HalfUp(remaining * 30n, 12000n)
+  assert.strictEqual(c1Money(interestGap), '241.66')
+  assert.ok(page.data.lprResult.summaryText.endsWith('，比原利率同期少 ' + c1Money(interestGap) + ' 元'), page.data.lprResult.summaryText)
+  b3Tap('lprForm', 'method', 'equalInstallment')
+})
+
+c2('F71 各工具复制文本带期数、本金等关键输入', () => {
+  const expectLines = (loanType, tool, expected) => {
+    c2Open(loanType, tool)
+    page.fillSample()
+    const lines = c2Lines()
+    expected.forEach((line) => assert.ok(lines.includes(line), loanType + '/' + tool + ' 缺 ' + line + '\n' + lines.join('\n')))
+    assert.strictEqual(new Set(lines).size, lines.length, loanType + '/' + tool + ' 有重复行')
+    return lines
+  }
+  expectLines('car', 'payment', ['贷款本金：200000.00 元', '还款期数：36 期', '年化：13.14%'])
+  expectLines('car', 'actual', ['本金：200000.00 元', '还款期数：36 期'])
+  expectLines('car', 'flat', ['贷款本金：200000.00 元', '还款期数：36 期', '平息月费率：0.59%'])
+  expectLines('car', 'balloon', ['贷款本金：200000.00 元', '还款期数：36 期', '年化：13.14%'])
+  const carCost = expectLines('car', 'carCost', [
+    '全款车价：200000.00 元', '分期车价：205000.00 元', '优惠金额：5000.00 元', '购置相关税费：10000.00 元',
+    '保险：6000.00 元', '上牌费用：1000.00 元', '必选装/礼包：3000.00 元', '实际用于购车的贷款金额：150000.00 元',
+    '合同总还款：166000.00 元', '前置费用：3000.00 元', '周期费用合计：0.00 元', '前置费用支付方式：从放款中代扣'
+  ])
+  assert.ok(carCost.indexOf('全款车价：200000.00 元') < carCost.indexOf('全款总支出：215000.00 元'))
+  assert.ok(!carCost.some((line) => line.startsWith('分期保险')))
+  b3Type('carCostForm', 'installmentInsurance', '8000')
+  b3Type('carCostForm', 'registrationFee', '')
+  const edited = c2Lines()
+  assert.ok(edited.includes('分期保险：8000.00 元'))
+  assert.ok(edited.indexOf('分期保险：8000.00 元') < edited.indexOf('实际用于购车的贷款金额：150000.00 元'))
+  assert.ok(!edited.some((line) => line.startsWith('上牌费用')))
+  page.fillSample()
+
+  expectLines('home', 'payment', ['贷款本金：1000000.00 元', '还款期数：360 期', '年化：3.1%'])
+  expectLines('home', 'combo', ['贷款年限：30 年', '商贷：800000.00 元，年化：3.45%'])
+  expectLines('home', 'budget', ['还款期数：360 期', '年化：3.1%'])
+  expectLines('home', 'lpr', ['本金：1000000.00 元', '还款期数：360 期', '还款方式：等额本息'])
+  b3Tap('lprForm', 'method', 'equalPrincipal')
+  assert.ok(c2Lines().includes('还款方式：等额本金'))
+  assert.ok(captureSchedulePdf().summary.includes('还款方式：等额本金'))
+  b3Tap('lprForm', 'method', 'equalInstallment')
+  ;[['home', 'payment'], ['home', 'combo'], ['home', 'budget'], ['car', 'balloon']].forEach(([loanType, tool]) => {
+    c2Open(loanType, tool)
+    const summary = captureSchedulePdf().summary
+    assert.ok(summary.some((line) => /^(还款期数：\d+ 期|贷款年限：\d+ 年)$/.test(line)), loanType + '/' + tool + ' ' + summary.join('|'))
+  })
+})
+
+c2('F20/F26/F74 提前还款复制文本和 PDF 摘要带利率等输入，不重复，末行不丢', () => {
+  const pdfKeepsSummary = (name) => {
+    const exported = captureSchedulePdf()
+    const lines = c2Lines()
+    assert.deepStrictEqual(exported.summary, lines.slice(1), name)
+    const printed = c2PdfTexts(writtenFile.data).join('').replace(/\s/g, '')
+    exported.summary.forEach((line) => assert.ok(printed.includes(line.replace(/\s/g, '')), name + ' PDF 缺 ' + line))
+    assert.ok(exported.summary[exported.summary.length - 1].startsWith('新月供：'), name)
+    return lines
+  }
+  c2Open('home', 'prepay')
+  b3Tap('prepayForm', 'mode', 'quick')
+  page.fillSample()
+  let lines = pdfKeepsSummary('快速估算')
+  ;['贷款本金：1000000.00 元', '原还款方式：等额本息', '年化：3.1%', '总期数：360 期', '已还期数：36 期', '提前归还本金：100000.00 元'].forEach((line) => {
+    assert.ok(lines.includes(line), '快速估算缺 ' + line + '\n' + lines.join('\n'))
+  })
+  assert.strictEqual(new Set(lines).size, lines.length)
+  const quickSaved = page.data.prepayResult.interestSaved
+  assert.strictEqual(page.data.prepayResult.penaltyKnown, false)
+  assert.deepStrictEqual(lines.filter((line) => line.includes(quickSaved)), ['预计节省利息：' + quickSaved + ' 元（未含未核对违约金）'])
+  assert.ok(lines.includes('违约金：未核对（当前按 0 暂估）'))
+  b3Tap('prepayForm', 'penaltyMode', 'percent')
+  b3Type('prepayForm', 'penaltyPercent', '1')
+  lines = pdfKeepsSummary('快速估算违约金已核对')
+  assert.deepStrictEqual(lines.filter((line) => line.includes('省')), [
+    '节省利息：' + quickSaved + ' 元',
+    '净省（扣违约金）：' + c1Money(c1Cents(quickSaved) - 100000n) + ' 元'
+  ])
+  assert.ok(lines.includes('违约金：1000.00 元'))
+  b3Type('prepayForm', 'penaltyPercent', '')
+  b3Tap('prepayForm', 'rateMode', 'monthly')
+  assert.ok(c2Lines().includes('月利率：0.258333333333%'))
+  b3Tap('prepayForm', 'rateMode', 'annual')
+
+  b3Tap('prepayForm', 'mode', 'exact')
+  b3Tap('prepayForm', 'settlementMode', 'statement')
+  page.fillSample()
+  assert.strictEqual(page.data.prepayResult.penaltyKnown, false)
+  lines = pdfKeepsSummary('账单模式违约金未核对')
+  const saved = page.data.prepayResult.futureInterestSaved
+  assert.deepStrictEqual(lines.filter((line) => line.includes('预计节省后续计划利息')), ['预计节省后续计划利息：' + saved + ' 元（未含未核对违约金）'])
+  ;['原还款方式：等额本息', '年化：3.1%', '剩余本金：936400.00 元', '提前归还本金：100000.00 元', '原剩余期数：324 期'].forEach((line) => {
+    assert.ok(lines.includes(line), '账单模式缺 ' + line + '\n' + lines.join('\n'))
+  })
+  assert.strictEqual(new Set(lines).size, lines.length)
+
+  b3Type('prepayForm', 'penaltyValue', '1')
+  lines = pdfKeepsSummary('账单模式违约金已核对')
+  assert.deepStrictEqual(lines.filter((line) => line.includes('预计节省后续计划利息')), [
+    '预计节省后续计划利息：' + saved + ' 元',
+    '扣违约金后预计节省后续计划利息：' + c1Money(c1Cents(saved) - 100000n) + ' 元'
+  ])
+  b3Tap('prepayForm', 'method', 'equalPrincipal')
+  assert.ok(c2Lines().includes('原还款方式：等额本金'))
+  b3Tap('prepayForm', 'method', 'equalInstallment')
+  b3Type('prepayForm', 'annualRate', '3.')
+  assert.ok(c2Lines().includes('年化：3%'), c2Lines().join('|'))
+  b3Type('prepayForm', 'annualRate', '3.1')
+
+  b3Tap('prepayForm', 'settlementMode', 'daily')
+  assert.strictEqual(page.data.prepayResult.valid, true)
+  lines = pdfKeepsSummary('按日模式')
+  assert.ok(lines.includes('年化：3.1%') && lines.includes('原还款方式：等额本息'))
+  b3Type('prepayForm', 'penaltyValue', '')
+  pdfKeepsSummary('按日模式违约金未核对')
+  b3Tap('prepayForm', 'settlementMode', 'statement')
+  b3Tap('prepayForm', 'mode', 'quick')
+})
+
+assert.deepStrictEqual(c2Failures, [])
+
+const fFailures = []
+function f(name, fn) {
+  try {
+    fn()
+  } catch (error) {
+    fFailures.push(name + '：' + error.message)
+  }
+}
+const fAnnuity = (cents, monthlyRate, months, balloon) => BigInt(Math.round(
+  (Number(cents) - Number(balloon || 0n) / Math.pow(1 + monthlyRate, months)) / 100 * monthlyRate / (1 - Math.pow(1 + monthlyRate, -months)) * 100
+))
+const fPlan = (balance, rateNumerator, rateDenominator, months, payment) => {
+  const rows = []
+  for (let i = 1; i <= months && balance > 0n; i += 1) {
+    const interest = c1HalfUp(balance * rateNumerator, rateDenominator)
+    const principal = i === months || payment - interest > balance ? balance : payment - interest
+    balance -= principal
+    rows.push({ payment: principal + interest, interest, balance })
+  }
+  return rows
+}
+const fSum = (rows, key) => rows.reduce((sum, row) => sum + row[key], 0n)
+const fIrr = (principal, cashflows) => {
+  let low = 0
+  let high = 1
+  for (let i = 0; i < 200; i += 1) {
+    const mid = (low + high) / 2
+    const presentValue = cashflows.reduce((sum, value, index) => sum + value / Math.pow(1 + mid, index + 1), 0)
+    if (presentValue > principal) low = mid
+    else high = mid
+  }
+  return (low + high) / 2
+}
+const fShown = (name, expected) => {
+  const shown = {}
+  Object.keys(expected).forEach((key) => { shown[key] = page.data[name][key] })
+  assert.deepStrictEqual(shown, expected)
+}
+const fLines = r3bWxml.split('\n').map((line) => line.trim())
+modalConfirm = true
+openDocumentShouldFail = false
+writeFileErrMsg = ''
+page.data.screenMode = 'tools'
+page.setScheduleStart({ detail: { value: '' } })
+
+f('F48 算月供、组合贷、反推本金的结果格子按独立公式核对', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  let payment = fAnnuity(20000000n, 0.1314 / 12, 36)
+  let rows = fPlan(20000000n, 1314n, 120000n, 36, payment)
+  assert.strictEqual(fSum(rows, 'payment') - fSum(rows, 'interest'), 20000000n)
+  const carPayment = {
+    primaryPayment: c1Money(payment),
+    lastPayment: c1Money(rows[35].payment),
+    totalInterest: c1Money(fSum(rows, 'interest')),
+    totalPayment: c1Money(fSum(rows, 'payment'))
+  }
+  assert.strictEqual(new Set(Object.keys(carPayment).map((key) => carPayment[key])).size, 4)
+  fShown('paymentResult', carPayment)
+  b3Tap('paymentForm', 'inputMode', 'price')
+  b3Type('paymentForm', 'carPrice', '250000')
+  b3Tap('paymentForm', 'downRatio', '20')
+  fShown('paymentResult', Object.assign({ loanAmount: '200000.00' }, carPayment))
+  b3Tap('paymentForm', 'inputMode', 'loan')
+
+  c2Open('home', 'combo')
+  page.fillSample()
+  const commercialPayment = fAnnuity(80000000n, 0.0345 / 12, 360)
+  const commercial = fPlan(80000000n, 345n, 120000n, 360, commercialPayment)
+  const fundPayment = fAnnuity(40000000n, 0.0285 / 12, 360)
+  const fund = fPlan(40000000n, 285n, 120000n, 360, fundPayment)
+  const comboInterest = fSum(commercial, 'interest') + fSum(fund, 'interest')
+  fShown('comboResult', {
+    primaryPayment: c1Money(commercialPayment + fundPayment),
+    lastPayment: c1Money(commercial[359].payment + fund[359].payment),
+    totalInterest: c1Money(comboInterest),
+    totalPayment: c1Money(120000000n + comboInterest)
+  })
+
+  c2Open('home', 'budget')
+  page.fillSample()
+  const budgetRate = 0.031 / 12
+  const affordable = BigInt(Math.floor(8000 * (1 - Math.pow(1 + budgetRate, -360)) / budgetRate * 100))
+  payment = fAnnuity(affordable, budgetRate, 360)
+  rows = fPlan(affordable, 31n, 12000n, 360, payment)
+  assert.ok(payment <= 800000n && rows.every((row) => row.payment <= 800000n))
+  fShown('budgetResult', {
+    principal: c1Money(affordable),
+    primaryPayment: c1Money(payment),
+    totalInterest: c1Money(fSum(rows, 'interest')),
+    totalPayment: c1Money(affordable + fSum(rows, 'interest'))
+  })
+})
+
+f('F48 折算利率、平息换算、尾款贷、落地总价的结果格子按独立公式核对', () => {
+  c2Open('car', 'actual')
+  page.fillSample()
+  b3Type('actualForm', 'upfrontFee', '6000')
+  const cashflows = Array(36).fill(6750)
+  const baseRate = fIrr(200000, cashflows)
+  const feeRate = fIrr(200000 - 6000, cashflows)
+  fShown('actualResult', {
+    monthlyRate: b3Pct4(baseRate),
+    feeAdjustedMonthlyRate: b3Pct4(feeRate),
+    annualNominalRate: pct(baseRate * 12),
+    annualEffectiveRate: pct(Math.pow(1 + baseRate, 12) - 1),
+    feeAdjustedAnnualNominalRate: pct(feeRate * 12),
+    feeAdjustedAnnualEffectiveRate: pct(Math.pow(1 + feeRate, 12) - 1),
+    comparisonLabelPrefix: '含费',
+    claimedMultiple: (Math.round(feeRate / 0.0059 * 100) / 100).toFixed(2) + ' 倍',
+    claimedMonthlyGap: b3Pct4(feeRate - 0.0059),
+    totalInterest: (6750 * 36 - 200000).toFixed(2),
+    totalFinancingCost: (6750 * 36 - 200000 + 6000).toFixed(2)
+  })
+  b3Type('actualForm', 'upfrontFee', '')
+
+  c2Open('car', 'flat')
+  page.fillSample()
+  const flatTotal = 20000000n + 20000000n * 59n * 36n / 10000n
+  const flatFlows = Array.from({ length: 36 }, (unused, index) => {
+    return Number(c1HalfUp(flatTotal * BigInt(index + 1), 36n) - c1HalfUp(flatTotal * BigInt(index), 36n)) / 100
+  })
+  const flatRate = fIrr(200000, flatFlows)
+  fShown('flatResult', {
+    monthlyPayment: c1Money(c1HalfUp(flatTotal, 36n)),
+    actualMonthlyRate: b3Pct4(flatRate),
+    actualAnnualNominalRate: pct(flatRate * 12),
+    actualAnnualEffectiveRate: pct(Math.pow(1 + flatRate, 12) - 1),
+    totalInterest: c1Money(flatTotal - 20000000n)
+  })
+
+  c2Open('car', 'balloon')
+  page.fillSample()
+  const balloonPayment = fAnnuity(20000000n, 0.1314 / 12, 36, 8000000n)
+  const balloonRows = fPlan(20000000n, 1314n, 120000n, 36, balloonPayment)
+  const normalPayment = fAnnuity(20000000n, 0.1314 / 12, 36)
+  const normalRows = fPlan(20000000n, 1314n, 120000n, 36, normalPayment)
+  fShown('balloonResult', {
+    monthlyPayment: c1Money(balloonPayment),
+    lastPayment: c1Money(balloonRows[35].payment),
+    totalInterest: c1Money(fSum(balloonRows, 'interest')),
+    totalPayment: c1Money(20000000n + fSum(balloonRows, 'interest')),
+    normalMonthly: c1Money(normalPayment),
+    normalInterest: c1Money(fSum(normalRows, 'interest'))
+  })
+
+  c2Open('car', 'carCost')
+  page.fillSample()
+  const cashLanded = 200000 - 5000 + 10000 + 6000 + 1000 + 3000
+  const installmentLanded = 205000 - 5000 + 10000 + 6000 + 1000 + 3000
+  fShown('carCostResult', {
+    installmentTotal: (installmentLanded - 150000 + 166000).toFixed(2),
+    cashTotal: cashLanded.toFixed(2),
+    differenceFromCash: (installmentLanded - 150000 + 166000 - cashLanded).toFixed(2),
+    pricePremium: (installmentLanded - cashLanded).toFixed(2),
+    financingCost: (166000 - 150000).toFixed(2),
+    cashAtPurchase: (installmentLanded - 150000).toFixed(2)
+  })
+})
+
+f('F48 LPR 情景、提前还款两种模式的结果格子按独立公式核对', () => {
+  c2Open('home', 'lpr')
+  page.fillSample()
+  const firstPayment = fAnnuity(100000000n, 0.033 / 12, 360)
+  const beforeReprice = fPlan(100000000n, 33n, 12000n, 360, firstPayment).slice(0, 12)
+  const repricePayment = fAnnuity(beforeReprice[11].balance, 0.03 / 12, 348)
+  const afterReprice = fPlan(beforeReprice[11].balance, 30n, 12000n, 348, repricePayment)
+  fShown('lprResult', {
+    initialRate: (3.6 - 30 / 100).toFixed(2) + '%',
+    scenarioRate: (3.3 - 30 / 100).toFixed(2) + '%',
+    firstPayment: c1Money(firstPayment),
+    repricePayment: c1Money(repricePayment),
+    paymentChange: '-' + c1Money(firstPayment - repricePayment),
+    totalInterest: c1Money(fSum(beforeReprice, 'interest') + fSum(afterReprice, 'interest'))
+  })
+
+  c2Open('home', 'prepay')
+  b3Tap('prepayForm', 'mode', 'quick')
+  page.fillSample()
+  b3Tap('prepayForm', 'reduceMode', 'term')
+  b3Type('prepayForm', 'penaltyPercent', '1')
+  const payment = fAnnuity(100000000n, 0.031 / 12, 360)
+  const base = fPlan(100000000n, 31n, 12000n, 360, payment)
+  const remaining = base[35].balance
+  const oldInterest = fSum(base.slice(36), 'interest')
+  const shorter = fPlan(remaining - 10000000n, 31n, 12000n, 324, payment)
+  let saved = oldInterest - fSum(shorter, 'interest')
+  assert.ok(shorter.length < 324)
+  fShown('prepayResult', {
+    netSavedLabel: '净省（扣违约金）',
+    penaltyKnown: true,
+    netSaved: c1Money(saved - 100000n),
+    remainingBalance: c1Money(remaining),
+    afterPrepayBalance: c1Money(remaining - 10000000n),
+    interestSaved: c1Money(saved),
+    penalty: '1000.00',
+    newRemainingMonths: shorter.length,
+    oldMonthlyPaymentLabel: '原月供',
+    oldMonthlyPayment: c1Money(payment),
+    newMonthlyPayment: c1Money(payment)
+  })
+  b3Tap('prepayForm', 'reduceMode', 'payment')
+  const lowerPayment = fAnnuity(remaining - 10000000n, 0.031 / 12, 324)
+  const lower = fPlan(remaining - 10000000n, 31n, 12000n, 324, lowerPayment)
+  saved = oldInterest - fSum(lower, 'interest')
+  assert.ok(lowerPayment < payment)
+  fShown('prepayResult', {
+    netSaved: c1Money(saved - 100000n),
+    interestSaved: c1Money(saved),
+    newRemainingMonths: 324,
+    oldMonthlyPayment: c1Money(payment),
+    newMonthlyPayment: c1Money(lowerPayment)
+  })
+  b3Type('prepayForm', 'penaltyPercent', '')
+  fShown('prepayResult', {
+    netSavedLabel: '预计省利息（未含违约金）',
+    penaltyKnown: false,
+    interestSaved: c1Money(saved),
+    penalty: '未核对'
+  })
+
+  b3Tap('prepayForm', 'reduceMode', 'term')
+  b3Tap('prepayForm', 'mode', 'exact')
+  b3Tap('prepayForm', 'settlementMode', 'statement')
+  b3Tap('prepayForm', 'penaltyType', 'percentOfPrepay')
+  b3Type('prepayForm', 'penaltyValue', '1')
+  const balance = 93640000n
+  const exactPayment = fAnnuity(balance, 0.031 / 12, 324)
+  const oldRows = fPlan(balance, 31n, 12000n, 324, exactPayment)
+  const restOfPeriod = (interest) => c1HalfUp(interest * (balance * 31n - 119300n * 12000n), balance * 31n)
+  const futureInterest = (plan) => fSum(plan, 'interest') - plan[0].interest + restOfPeriod(plan[0].interest)
+  const exactShorter = fPlan(balance - 10000000n, 31n, 12000n, 324, exactPayment)
+  let futureSaved = futureInterest(oldRows) - futureInterest(exactShorter)
+  fShown('prepayResult', {
+    settlementTotal: c1Money(10000000n + 119300n + 100000n),
+    remainingBalance: c1Money(balance),
+    afterPrepayBalance: c1Money(balance - 10000000n),
+    accruedInterest: '1193.00',
+    penalty: '1000.00',
+    netSavedLabel: '扣违约金后省后续利息',
+    penaltyKnown: true,
+    netFutureInterestSaved: c1Money(futureSaved - 100000n),
+    futureInterestSaved: c1Money(futureSaved),
+    newRemainingMonths: exactShorter.length,
+    oldMonthlyPayment: c1Money(exactPayment),
+    newMonthlyPayment: c1Money(exactPayment)
+  })
+  b3Tap('prepayForm', 'reduceMode', 'payment')
+  const exactLowerPayment = fAnnuity(balance - 10000000n, 0.031 / 12, 324)
+  const exactLower = fPlan(balance - 10000000n, 31n, 12000n, 324, exactLowerPayment)
+  futureSaved = futureInterest(oldRows) - futureInterest(exactLower)
+  assert.ok(exactLowerPayment < exactPayment)
+  fShown('prepayResult', {
+    netFutureInterestSaved: c1Money(futureSaved - 100000n),
+    futureInterestSaved: c1Money(futureSaved),
+    newRemainingMonths: 324,
+    oldMonthlyPayment: c1Money(exactPayment),
+    newMonthlyPayment: c1Money(exactLowerPayment)
+  })
+  b3Type('prepayForm', 'penaltyValue', '')
+  fShown('prepayResult', {
+    settlementTotal: c1Money(10000000n + 119300n),
+    netSavedLabel: '预计省后续利息（未含违约金）',
+    penaltyKnown: false,
+    futureInterestSaved: c1Money(futureSaved),
+    penalty: '未核对'
+  })
+  b3Tap('prepayForm', 'reduceMode', 'term')
+  b3Tap('prepayForm', 'mode', 'quick')
+})
+
+f('F48 结果格子的标签和绑定字段逐行对应', () => {
+  const metrics = []
+  r3bWxml.replace(/<view class="metric[^>]*><text>(.*?)<\/text><text[^>]*>(.*?)<\/text><\/view>/g, (line, label, value) => {
+    metrics.push([label, value])
+    return line
+  })
+  assert.strictEqual(metrics.length, r3bWxml.split('class="metric').length - 1)
+  assert.deepStrictEqual(metrics, [
+    ['{{paymentResult.primaryLabel}}', '{{paymentResult.primaryPayment}}'],
+    ['贷款额', '{{paymentResult.loanAmount}}'],
+    ['末期还款', '{{paymentResult.lastPayment}}'],
+    ['总利息', '{{paymentResult.totalInterest}}'],
+    ['还款总额', '{{paymentResult.totalPayment}}'],
+    ['{{comboResult.primaryLabel}}', '{{comboResult.primaryPayment}}'],
+    ['末期还款', '{{comboResult.lastPayment}}'],
+    ['总利息', '{{comboResult.totalInterest}}'],
+    ['还款总额', '{{comboResult.totalPayment}}'],
+    ['可贷本金', '{{budgetResult.principal}}'],
+    ['{{budgetResult.primaryLabel}}', '{{budgetResult.primaryPayment}}'],
+    ['总利息', '{{budgetResult.totalInterest}}'],
+    ['还款总额', '{{budgetResult.totalPayment}}'],
+    ['按现金流折算月利率', '{{actualResult.monthlyRate}}'],
+    ['含已录入费用月利率', '{{actualResult.feeAdjustedMonthlyRate}}'],
+    ['名义年化', '{{actualResult.annualNominalRate}}'],
+    ['复利年化', '{{actualResult.annualEffectiveRate}}'],
+    ['含已录入费用名义年化', '{{actualResult.feeAdjustedAnnualNominalRate}}'],
+    ['含已录入费用复利年化', '{{actualResult.feeAdjustedAnnualEffectiveRate}}'],
+    ['{{actualResult.comparisonLabelPrefix}}口径倍数', '{{actualResult.claimedMultiple}}'],
+    ['{{actualResult.comparisonLabelPrefix}}月息差', '{{actualResult.claimedMonthlyGap}}'],
+    ['总利息', '{{actualResult.totalInterest}}'],
+    ['已录入总融资成本', '{{actualResult.totalFinancingCost}}'],
+    ['平息月供', '{{flatResult.monthlyPayment}}'],
+    ['折算月利率', '{{flatResult.actualMonthlyRate}}'],
+    ['名义年化', '{{flatResult.actualAnnualNominalRate}}'],
+    ['复利年化', '{{flatResult.actualAnnualEffectiveRate}}'],
+    ['总利息', '{{flatResult.totalInterest}}'],
+    ['月供', '{{balloonResult.monthlyPayment}}'],
+    ['末期还款(含尾款)', '{{balloonResult.lastPayment}}'],
+    ['总利息', '{{balloonResult.totalInterest}}'],
+    ['还款总额', '{{balloonResult.totalPayment}}'],
+    ['等额本息月供', '{{balloonResult.normalMonthly}}'],
+    ['等额本息总利息', '{{balloonResult.normalInterest}}'],
+    ['分期总支出', '{{carCostResult.installmentTotal}}'],
+    ['全款总支出', '{{carCostResult.cashTotal}}'],
+    ['相对全款差额', '{{carCostResult.differenceFromCash}}'],
+    ['分期落地价差', '{{carCostResult.pricePremium}}'],
+    ['融资成本', '{{carCostResult.financingCost}}'],
+    ['分期首期现金', '{{carCostResult.cashAtPurchase}}'],
+    ['{{prepayResult.netSavedLabel}}', '{{prepayResult.penaltyKnown ? prepayResult.netSaved : prepayResult.interestSaved}}'],
+    ['当前剩余本金', '{{prepayResult.remainingBalance}}'],
+    ['还后本金', '{{prepayResult.afterPrepayBalance}}'],
+    ['预计省利息', '{{prepayResult.interestSaved}}'],
+    ['违约金', '{{prepayResult.penalty}}'],
+    ['新剩余期数', "{{prepayResult.newRemainingMonths}}{{prepayResult.valid ? '期' : ''}}"],
+    ['{{prepayResult.oldMonthlyPaymentLabel}}', '{{prepayResult.oldMonthlyPayment}}'],
+    ['新月供', '{{prepayResult.newMonthlyPayment}}'],
+    ['本次结算预计支付', '{{prepayResult.settlementTotal}}'],
+    ['当前剩余本金', '{{prepayResult.remainingBalance}}'],
+    ['提前还后本金', '{{prepayResult.afterPrepayBalance}}'],
+    ['本期应计利息', '{{prepayResult.accruedInterest}}'],
+    ['违约金', '{{prepayResult.penalty}}'],
+    ['{{prepayResult.netSavedLabel}}', '{{prepayResult.penaltyKnown ? prepayResult.netFutureInterestSaved : prepayResult.futureInterestSaved}}'],
+    ['预计省后续利息', '{{prepayResult.futureInterestSaved}}'],
+    ['新剩余期数', "{{prepayResult.newRemainingMonths}}{{prepayResult.valid ? '期' : ''}}"],
+    ['原月供', '{{prepayResult.oldMonthlyPayment}}'],
+    ['新月供', '{{prepayResult.newMonthlyPayment}}'],
+    ['当前情景利率', '{{lprResult.initialRate}}'],
+    ['重定价后利率', '{{lprResult.scenarioRate}}'],
+    ['首期还款', '{{lprResult.firstPayment}}'],
+    ['重定价当期还款', '{{lprResult.repricePayment}}'],
+    ['重定价当期变化（较原利率）', '{{lprResult.paymentChange}}'],
+    ['总利息', '{{lprResult.totalInterest}}']
+  ])
+  ;[
+    '<view class="metric" wx:if="{{prepayResult.penaltyKnown}}"><text>预计省利息</text><text>{{prepayResult.interestSaved}}</text></view>',
+    '<view class="metric" wx:if="{{prepayResult.penaltyKnown}}"><text>预计省后续利息</text><text>{{prepayResult.futureInterestSaved}}</text></view>',
+    '<view class="metric" wx:if="{{paymentForm.inputMode == \'price\'}}"><text>贷款额</text><text>{{paymentResult.loanAmount}}</text></view>'
+  ].forEach((line) => assert.ok(fLines.includes(line), line))
+  ;['payment', 'combo', 'budget', 'actual', 'flat', 'balloon', 'carCost', 'prepay', 'lpr'].forEach((tool) => {
+    assert.ok(fLines.includes('<text class="result-summary-text">{{' + tool + 'Result.summaryText}}</text>'), tool)
+  })
+})
+
+f('F49 报价对比行、报价 PDF 成本、历史“下限”标记和 PDF 预览菜单', () => {
+  delete localStorage[historyKey]
+  page.data.quoteComparisons = []
+  page.data.quoteComparisonStash = []
+  const quote = readyQuote({
+    principal: '120000', months: '12', structure: 'equalPrincipal', monthlyPayment: '11000',
+    feeStatus: 'known', upfrontFee: '12000', periodicFee: '50'
+  })
+  assert.strictEqual(quote.valid, true)
+  const flows = Array.from({ length: 12 }, (unused, index) => 1000000n + c1HalfUp(BigInt(12 - index) * 1000000n, 120n) + 5000n)
+  const rate = fIrr(120000 - 12000, flows.map((cents) => Number(cents) / 100))
+  const shown = {
+    annualEffectiveRate: pct(Math.pow(1 + rate, 12) - 1),
+    annualSimpleRate: pct(rate * 12),
+    totalFinancingCost: c1Money(flows.reduce((sum, cents) => sum + cents, 0n) - 12000000n + 1200000n),
+    maxCashPressure: '12000.00',
+    lastPayment: c1Money(flows[11])
+  }
+  assert.strictEqual(new Set(Object.keys(shown).map((key) => shown[key]).concat(c1Money(flows[0]))).size, 6)
+  page.addQuoteComparison()
+  assert.strictEqual(page.data.quoteComparisons.length, 1)
+  Object.keys(shown).forEach((key) => {
+    assert.strictEqual(page.data.quoteComparisons[0][key], shown[key], key)
+    assert.strictEqual(quote[key], shown[key], key)
+  })
+  assert.strictEqual(page.data.quoteComparisons[0].purpose, 'car')
+  openedFile = undefined
+  assert.deepStrictEqual(captureQuotePdf().costs, [
+    { label: '按已录入现金流的复利年化', value: shown.annualEffectiveRate },
+    { label: '单利年化（月利率×12）', value: shown.annualSimpleRate },
+    { label: '已录入成本合计', value: shown.totalFinancingCost + ' 元' },
+    { label: '最高每期还款', value: c1Money(flows[0]) + ' 元' },
+    { label: '单项最高已录入支出', value: '12000.00 元' },
+    { label: '末期还款', value: shown.lastPayment + ' 元' }
+  ])
+  assert.strictEqual(openedFile.fileType, 'pdf')
+  assert.strictEqual(openedFile.showMenu, true)
+  const pdfTexts = c2PdfTexts(writtenFile.data)
+  ;['最高每期还款：' + c1Money(flows[0]) + ' 元', '单项最高已录入支出：12000.00 元', '末期还款：' + shown.lastPayment + ' 元'].forEach((line) => {
+    assert.ok(pdfTexts.some((text) => text.endsWith(line)), line + '\n' + pdfTexts.join('\n'))
+  })
+  page.data.quoteComparisons = []
+
+  c2Open('car', 'payment')
+  page.fillSample()
+  openedFile = undefined
+  page.exportSchedulePdf()
+  assert.strictEqual(openedFile.fileType, 'pdf')
+  assert.strictEqual(openedFile.showMenu, true)
+
+  const lowerBoundRate = fIrr(200000, Array(36).fill(6750))
+  const historyRow = () => {
+    const row = page.data.quoteHistory[0]
+    return [row.rateLabel, row.annualEffectiveRate, row.costLabel, row.totalFinancingCost]
+  }
+  readyQuote({ feeStatus: 'unknown' })
+  page.saveQuoteReport()
+  assert.deepStrictEqual(historyRow(), [
+    '复利年化下限', '≥' + pct(Math.pow(1 + lowerBoundRate, 12) - 1), '已录入成本下限', '≥' + (6750 * 36 - 200000).toFixed(2) + ' 元'
+  ])
+  readyQuote({ feeStatus: 'none' })
+  page.saveQuoteReport()
+  assert.deepStrictEqual(historyRow(), [
+    '复利年化', pct(Math.pow(1 + lowerBoundRate, 12) - 1), '已录入成本', (6750 * 36 - 200000).toFixed(2) + ' 元'
+  ])
+  delete localStorage[historyKey]
+  page.startNewQuote()
+
+  ;[
+    '<text class="quote-result-label">{{quoteResult.rateLabel}}</text>',
+    '<text class="quote-result-value">{{quoteResult.annualEffectiveRate}}</text>',
+    '<text class="quote-result-simple">{{quoteResult.simpleRateLabel}} {{quoteResult.annualSimpleRate}}</text>',
+    '<text class="quote-result-summary">{{quoteResult.summaryText}}</text>',
+    '<text class="quote-compare-detail">复利年化 {{item.annualEffectiveRate}} · 单利年化 {{item.annualSimpleRate}} · 总成本 {{item.totalFinancingCost}} 元</text>',
+    '<text class="quote-compare-detail">单项最高已录入支出 {{item.maxCashPressure}} 元 · 末期 {{item.lastPayment}} 元</text>',
+    '<text class="history-metric-text">{{item.rateLabel}} {{item.annualEffectiveRate}}</text>',
+    '<text class="history-metric-text">{{item.costLabel}} {{item.totalFinancingCost}}</text>'
+  ].forEach((line) => assert.ok(fLines.includes(line), line))
+  const quoteMetrics = []
+  r3bWxml.replace(/<view class="quote-metric">\s*<text>(.*?)<\/text>\s*<text>(.*?)<\/text>\s*<\/view>/g, (block, label, value) => {
+    quoteMetrics.push([label, value])
+    return block
+  })
+  assert.deepStrictEqual(quoteMetrics, [
+    ['{{quoteResult.costLabel}}', '{{quoteResult.costValue}}'],
+    ['单项最高已录入支出', '{{quoteResult.maxCashPressure}}'],
+    ['最高每期还款', '{{quoteResult.maxPayment}}'],
+    ['末期还款', '{{quoteResult.lastPayment}}']
+  ])
+  assert.strictEqual(quoteMetrics.length, r3bWxml.split('class="quote-metric"').length - 1)
+})
+
+f('F51 清空全部报告：取消不删，确认才删，清完再点提示暂无记录', () => {
+  try {
+    delete localStorage[historyKey]
+    readyQuote()
+    page.saveQuoteReport()
+    readyQuote({ monthlyPayment: '6800' })
+    page.saveQuoteReport()
+    page.openHistory()
+    assert.strictEqual(page.data.quoteHistory.length, 2)
+    const stored = localStorage[historyKey]
+    assert.strictEqual(JSON.parse(stored).items.length, 2)
+    assert.ok(fLines.includes('<button class="history-clear" wx:if="{{quoteHistory.length}}" bindtap="confirmClearQuoteHistory">清空全部</button>'))
+
+    modalConfirm = false
+    lastModalOptions = undefined
+    toastOptions = undefined
+    page.confirmClearQuoteHistory()
+    assert.strictEqual(lastModalOptions.title, '清空全部报告？')
+    assert.ok(lastModalOptions.content.includes('全部删除') && lastModalOptions.content.includes('无法恢复'), lastModalOptions.content)
+    assert.strictEqual(toastOptions, undefined)
+    assert.strictEqual(localStorage[historyKey], stored)
+    assert.strictEqual(page.data.quoteHistory.length, 2)
+
+    modalConfirm = true
+    lastModalOptions = undefined
+    page.confirmClearQuoteHistory()
+    assert.strictEqual(lastModalOptions.title, '清空全部报告？')
+    assert.strictEqual(localStorage[historyKey], undefined)
+    assert.strictEqual(page.data.quoteHistory.length, 0)
+    assert.strictEqual(toastOptions.title, '已清空')
+    page.openHistory()
+    assert.strictEqual(page.data.quoteHistory.length, 0)
+
+    toastOptions = undefined
+    page.confirmClearQuoteHistory()
+    assert.strictEqual(toastOptions.title, '暂无可清空记录')
+    assert.strictEqual(localStorage[historyKey], undefined)
+  } finally {
+    modalConfirm = true
+    delete localStorage[historyKey]
+    page.startNewQuote()
+  }
+})
+
+f('F52 费用未核对不能加入对比，无效结果不复制，没有明细不导出，尾款不能超过本金', () => {
+  page.data.quoteComparisons = []
+  page.data.quoteComparisonStash = []
+  ;[{ feeStatus: 'unknown' }, { feeStatus: 'known', upfrontFee: '5000', periodicFee: '' }].forEach((overrides) => {
+    const pending = readyQuote(overrides)
+    assert.strictEqual(pending.valid, true)
+    assert.strictEqual(pending.comparable, false)
+    toastOptions = undefined
+    page.addQuoteComparison()
+    assert.strictEqual(page.data.quoteComparisons.length, 0)
+    assert.strictEqual(toastOptions.title, '先确认费用后再做报价对比')
+  })
+  readyQuote({ feeStatus: 'known', upfrontFee: '5000', periodicFee: '0' })
+  page.addQuoteComparison()
+  assert.strictEqual(page.data.quoteComparisons.length, 1)
+  page.data.quoteComparisons = []
+  assert.ok(fLines.some((line) => line.startsWith('<button class="quote-compare-add ') && line.includes('disabled="{{!quoteResult.comparable}}" bindtap="addQuoteComparison"')))
+
+  assert.strictEqual(readyQuote({ structure: 'balloon', monthlyPayment: '100', balloonAmount: '200000.01' }).error, '末期尾款不能超过贷款本金')
+  assert.strictEqual(readyQuote({ structure: 'balloon', monthlyPayment: '100', balloonAmount: '200000' }).valid, true)
+  page.startNewQuote()
+
+  page.data.screenMode = 'tools'
+  c2Open('car', 'actual')
+  page.fillSample()
+  b3Tap('actualForm', 'paymentStructure', 'balloon')
+  b3Type('actualForm', 'balloonAmount', '200000.01')
+  assert.strictEqual(page.data.actualResult.error, '末期尾款不能超过贷款本金')
+  b3Type('actualForm', 'balloonAmount', '200000')
+  assert.strictEqual(page.data.actualResult.valid, true)
+  b3Type('actualForm', 'balloonAmount', '')
+  b3Tap('actualForm', 'paymentStructure', 'equalPayment')
+
+  c2Open('car', 'payment')
+  page.fillSample()
+  b3Type('paymentForm', 'principal', '')
+  assert.strictEqual(page.data.paymentResult.valid, false)
+  toastOptions = undefined
+  assert.strictEqual(c1Copy(), undefined)
+  assert.strictEqual(toastOptions.title, '请输入贷款本金')
+  assert.strictEqual(page.data.scheduleTotalCount, 0)
+  writtenFile = undefined
+  toastOptions = undefined
+  page.exportSchedulePdf()
+  assert.strictEqual(writtenFile, undefined)
+  assert.strictEqual(toastOptions.title, '暂无明细')
+  b3Type('paymentForm', 'principal', '200000')
+  assert.ok(c1Copy().split('\n').includes('贷款本金：200000.00 元'))
+  page.exportSchedulePdf()
+  assert.ok(writtenFile && /\/loan-schedule-\d+\.pdf$/.test(writtenFile.filePath))
+})
+
+f('F53 尾款比例和金额、折算利率的输入方式和结构、报价费用状态互斥清空', () => {
+  c2Open('car', 'balloon')
+  page.fillSample()
+  assert.strictEqual(page.data.balloonForm.balloonRatio, '40')
+  b3Type('balloonForm', 'balloonAmount', '50000')
+  assert.deepStrictEqual([page.data.balloonForm.balloonRatio, page.data.balloonForm.balloonAmount], ['', '50000'])
+  const payment = fAnnuity(20000000n, 0.1314 / 12, 36, 5000000n)
+  const rows = fPlan(20000000n, 1314n, 120000n, 36, payment)
+  assert.strictEqual(page.data.balloonResult.balloonAmount, '50000.00')
+  assert.strictEqual(page.data.balloonResult.lastPayment, c1Money(rows[35].payment))
+  b3Tap('balloonForm', 'balloonRatio', '30')
+  assert.deepStrictEqual([page.data.balloonForm.balloonRatio, page.data.balloonForm.balloonAmount], ['30', ''])
+  assert.strictEqual(page.data.balloonResult.balloonAmount, '60000.00')
+
+  c2Open('car', 'actual')
+  page.fillSample()
+  const structure = () => [page.data.actualForm.inputMode, page.data.actualForm.paymentStructure]
+  b3Tap('actualForm', 'inputMode', 'interest')
+  assert.deepStrictEqual(structure(), ['interest', 'equalPayment'])
+  b3Tap('actualForm', 'paymentStructure', 'balloon')
+  assert.deepStrictEqual(structure(), ['payment', 'balloon'])
+  b3Tap('actualForm', 'inputMode', 'interest')
+  assert.deepStrictEqual(structure(), ['interest', 'equalPayment'])
+  b3Tap('actualForm', 'paymentStructure', 'interestOnly')
+  assert.deepStrictEqual(structure(), ['payment', 'interestOnly'])
+  b3Tap('actualForm', 'inputMode', 'interest')
+  assert.deepStrictEqual(structure(), ['interest', 'equalPayment'])
+  b3Tap('actualForm', 'paymentStructure', 'equalPayment')
+  assert.deepStrictEqual(structure(), ['interest', 'equalPayment'])
+  b3Tap('actualForm', 'inputMode', 'payment')
+
+  const fees = () => [page.data.quoteForm.feeStatus, page.data.quoteForm.upfrontFee, page.data.quoteForm.periodicFee]
+  const noFeeCost = (6750 * 36 - 200000).toFixed(2)
+  ;['none', 'unknown'].forEach((status) => {
+    readyQuote({ feeStatus: 'known', upfrontFee: '3000', periodicFee: '50' })
+    assert.strictEqual(page.data.quoteResult.totalFinancingCost, (6750 * 36 - 200000 + 3000 + 50 * 36).toFixed(2))
+    r1Tap('feeStatus', status)
+    assert.deepStrictEqual(fees(), [status, '', ''])
+    r1Tap('feeStatus', 'known')
+    assert.deepStrictEqual(fees(), ['known', '', ''])
+    assert.strictEqual(page.data.quoteResult.totalFinancingCost, noFeeCost)
+    assert.strictEqual(page.data.quoteResult.comparable, false)
+  })
+  page.startNewQuote()
+  page.data.screenMode = 'tools'
+})
+
+f('F54 万/元切换：标着万/元的金额都跟着换算，按元的格子不动，结果不变', () => {
+  const unitFields = []
+  const otherFields = []
+  r3bWxml.replace(/data-form="(\w+)" data-field="(\w+)" bindinput="onInput" \/>(\s*<text class="unit">\{\{(\w+)\.unit == 'wan' \? '万' : '元'\}\}<\/text>)?/g, (all, form, field, unitText, unitForm) => {
+    if (!unitText) otherFields.push(form + '.' + field)
+    else {
+      assert.strictEqual(unitForm, form)
+      unitFields.push(form + '.' + field)
+    }
+    return all
+  })
+  assert.deepStrictEqual(unitFields.slice().sort(), [
+    'actualForm.balloonAmount', 'actualForm.principal', 'actualForm.totalInterest', 'actualForm.upfrontFee',
+    'balloonForm.balloonAmount', 'balloonForm.principal',
+    'comboForm.commercialPrincipal', 'comboForm.fundPrincipal',
+    'flatForm.principal',
+    'lprForm.principal',
+    'paymentForm.carPrice', 'paymentForm.downPayment', 'paymentForm.principal',
+    'prepayForm.currentBalance', 'prepayForm.penaltyAmount', 'prepayForm.prepayAmount', 'prepayForm.prepayPrincipal',
+    'prepayForm.principal', 'prepayForm.remainingPrincipal'
+  ])
+  assert.strictEqual(unitFields.length, r3bWxml.split(".unit == 'wan' ? '万' : '元'}}").length - 1)
+  ;['prepayForm.settlementInterest', 'prepayForm.penaltyValue', 'actualForm.monthlyPayment', 'budgetForm.monthlyBudget', 'carCostForm.cashVehiclePrice'].forEach((name) => {
+    assert.ok(otherFields.includes(name), name)
+  })
+  const saved = clone(page.data)
+  const monthsEdited = page.paymentFormMonthsEdited
+  try {
+    unitFields.concat(otherFields).forEach((name) => {
+      const [form, field] = name.split('.')
+      if (!('unit' in c2Pristine[form])) return
+      const converts = unitFields.includes(name)
+      page.setData({ [form]: Object.assign(clone(c2Pristine[form]), { unit: 'yuan' }) })
+      b3Type(form, field, '12345')
+      b3Tap(form, 'unit', 'wan')
+      assert.strictEqual(page.data[form][field], converts ? '1.2345' : '12345', name)
+      b3Tap(form, 'unit', 'yuan')
+      assert.strictEqual(page.data[form][field], '12345', name)
+    })
+  } finally {
+    page.setData(saved)
+    page.paymentFormMonthsEdited = monthsEdited
+    page.recalculate()
+  }
+
+  c2Open('home', 'lpr')
+  page.fillSample()
+  assert.deepStrictEqual([page.data.lprForm.unit, page.data.lprForm.principal], ['wan', '100'])
+  const firstPayment = c1Money(fAnnuity(100000000n, 0.033 / 12, 360))
+  assert.strictEqual(page.data.lprResult.firstPayment, firstPayment)
+  b3Tap('lprForm', 'unit', 'yuan')
+  assert.strictEqual(page.data.lprForm.principal, '1000000')
+  assert.strictEqual(page.data.lprResult.firstPayment, firstPayment)
+  b3Tap('lprForm', 'unit', 'wan')
+  assert.strictEqual(page.data.lprForm.principal, '100')
+  assert.strictEqual(page.data.lprResult.firstPayment, firstPayment)
+
+  c2Open('home', 'prepay')
+  b3Tap('prepayForm', 'mode', 'exact')
+  b3Tap('prepayForm', 'settlementMode', 'statement')
+  page.fillSample()
+  const amounts = () => [page.data.prepayForm.remainingPrincipal, page.data.prepayForm.prepayPrincipal, page.data.prepayForm.settlementInterest]
+  const settlement = () => [page.data.prepayResult.settlementTotal, page.data.prepayResult.afterPrepayBalance]
+  assert.strictEqual(page.data.prepayForm.unit, 'wan')
+  assert.deepStrictEqual(amounts(), ['93.64', '10', '1193'])
+  assert.deepStrictEqual(settlement(), [c1Money(10000000n + 119300n), c1Money(93640000n - 10000000n)])
+  b3Tap('prepayForm', 'unit', 'yuan')
+  assert.deepStrictEqual(amounts(), ['936400', '100000', '1193'])
+  assert.deepStrictEqual(settlement(), [c1Money(10000000n + 119300n), c1Money(93640000n - 10000000n)])
+  b3Tap('prepayForm', 'unit', 'wan')
+  assert.deepStrictEqual(amounts(), ['93.64', '10', '1193'])
+  assert.deepStrictEqual(settlement(), [c1Money(10000000n + 119300n), c1Money(93640000n - 10000000n)])
+  b3Tap('prepayForm', 'mode', 'quick')
+})
+
+f('F55 一句话结论的多/少、净亏、第几期起和含费倍数', () => {
+  c2Open('car', 'carCost')
+  page.fillSample()
+  assert.strictEqual(page.data.carCostResult.summaryText,
+    '按已录入项目，分期总支出比全款多 ' + (205000 - 200000 + 166000 - 150000).toFixed(2) + ' 元')
+  b3Type('carCostForm', 'installmentVehiclePrice', '180000')
+  assert.strictEqual(page.data.carCostResult.summaryText,
+    '按已录入项目，分期总支出比全款少 ' + (200000 - 180000 - (166000 - 150000)).toFixed(2) + ' 元；请核对是否遗漏费用')
+  b3Type('carCostForm', 'installmentVehiclePrice', '205000')
+
+  c2Open('home', 'prepay')
+  b3Tap('prepayForm', 'mode', 'quick')
+  page.fillSample()
+  b3Tap('prepayForm', 'reduceMode', 'term')
+  b3Type('prepayForm', 'paidMonths', '354')
+  b3Type('prepayForm', 'prepayAmount', '1')
+  b3Type('prepayForm', 'penaltyPercent', '3')
+  const payment = fAnnuity(100000000n, 0.031 / 12, 360)
+  const base = fPlan(100000000n, 31n, 12000n, 360, payment)
+  const saved = fSum(base.slice(354), 'interest') - fSum(fPlan(base[353].balance - 1000000n, 31n, 12000n, 6, payment), 'interest')
+  assert.ok(saved > 0n && saved < 30000n)
+  fShown('prepayResult', {
+    summaryText: '扣违约金后不划算，净亏约 ' + c1Money(30000n - saved) + ' 元',
+    netSaved: '-' + c1Money(30000n - saved),
+    netSavedNegative: true,
+    interestSaved: c1Money(saved),
+    penalty: '300.00'
+  })
+  b3Type('prepayForm', 'penaltyPercent', '0.1')
+  fShown('prepayResult', {
+    summaryText: '扣违约金后净省约 ' + c1Money(saved - 1000n) + ' 元',
+    netSaved: c1Money(saved - 1000n),
+    netSavedNegative: false
+  })
+  page.fillSample()
+
+  c2Open('home', 'lpr')
+  page.fillSample()
+  assert.ok(page.data.lprResult.summaryText.startsWith('假设第 13 期起 LPR 为 3.3%（执行利率 3.00%），当期还款 '), page.data.lprResult.summaryText)
+  b3Type('lprForm', 'repriceMonth', '25')
+  assert.ok(page.data.lprResult.summaryText.startsWith('假设第 25 期起 LPR 为 3.3%（执行利率 3.00%），当期还款 '), page.data.lprResult.summaryText)
+  assert.ok(c2Lines().includes('第 25 期起情景利率：3.00%'))
+  b3Type('lprForm', 'repriceMonth', '13')
+
+  const multiple = (monthlyRate) => (Math.round(monthlyRate / 0.0059 * 100) / 100).toFixed(2)
+  const withFee = multiple(fIrr(200000 - 6000, Array(36).fill(6750 + 50)))
+  assert.notStrictEqual(withFee, multiple(fIrr(200000, Array(36).fill(6750))))
+  assert.notStrictEqual(withFee, multiple(fIrr(200000, Array(36).fill(6750 + 50))))
+  const quote = readyQuote({ feeStatus: 'known', upfrontFee: '6000', periodicFee: '50', claimedRate: '0.59', claimedRateMode: 'monthly' })
+  assert.strictEqual(quote.summaryText,
+    '按已录入现金流，已录入成本合计 ' + (6800 * 36 - 200000 + 6000).toFixed(2) + ' 元；按单利口径（月利率×12）反推约为宣传口径的 ' + withFee + ' 倍')
+  page.startNewQuote()
+  page.data.screenMode = 'tools'
+})
+
+f('F56 合规用词锁覆盖 JS 拼出的文案：页面数据、复制文本、提示、PDF 和源码里的字符串', () => {
+  const banned = /厘|银行|央行|信用社|农信|支付宝|花呗|借呗|微粒贷|京东金融|京东白条|度小满|招联|平安普惠|工行|建行|农行|招行|邮储|融资租赁|以租代购/
+  ;['月息 3 厘', '以某某银行结清试算单为准', '汽车融资租赁'].forEach((text) => assert.ok(banned.test(text), text))
+  ;['提前还款金额、违约金和最终应付金额以合同、账单和机构结清试算单为准。', '服务费、GPS 等金融费用仍填到下方', '商贷+公积金一起算'].forEach((text) => {
+    assert.ok(!banned.test(text), text)
+  })
+  const hits = []
+  const seen = []
+  const gather = (source, value) => {
+    if (typeof value === 'string') {
+      seen.push(value)
+      if (banned.test(value)) hits.push(source + '：' + value)
+    } else if (value && typeof value === 'object') {
+      Object.keys(value).forEach((key) => gather(source, value[key]))
+    }
+  }
+
+  ;['pages/index/index.wxml', 'app.json', 'pages/index/index.json'].forEach((file) => gather(file, b5Read(file).split('\n')))
+  const literals = []
+  ;['pages/index/index.js', 'utils/pdf.js', 'utils/history.js', 'utils/loan.js', 'app.js'].forEach((file) => {
+    const found = []
+    const rest = b5Read(file).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`/g, (text) => {
+      if (text[0] !== '/') found.push(text)
+      return ''
+    })
+    gather(file + ' 字符串', found)
+    if (file !== 'utils/history.js') gather(file + ' 代码', rest.split('\n'))
+    literals.push.apply(literals, found)
+  })
+  ;["'提前还款金额、违约金和最终应付金额以合同、账单和机构结清试算单为准。'", "'本报告由小程序本地生成，测算结果仅供参考。'", "'新版本已就绪'", "'先确认费用后再做报价对比'"].forEach((text) => {
+    assert.ok(literals.includes(text), text)
+  })
+
+  const realToast = wx.showToast
+  const realModal = wx.showModal
+  wx.showToast = (options) => {
+    gather('提示', options.title)
+    realToast(options)
+  }
+  wx.showModal = (options) => {
+    gather('弹窗', [options.title, options.content, options.confirmText, options.cancelText])
+    realModal(options)
+  }
+  const pdfTexts = []
+  const exportSchedule = (source) => {
+    writtenFile = undefined
+    gather(source + ' PDF 内容', captureSchedulePdf())
+    if (!writtenFile) return
+    const texts = c2PdfTexts(writtenFile.data)
+    pdfTexts.push.apply(pdfTexts, texts)
+    gather(source + ' PDF', texts)
+  }
+  const toolState = (source) => {
+    gather(source, page.data)
+    gather(source + ' 复制', c1Copy())
+    exportSchedule(source)
+  }
+  try {
+    c2Tools.forEach(([loanType, tool]) => {
+      const formName = tool + 'Form'
+      c2Open(loanType, tool)
+      page.setData({ [formName]: clone(c2Pristine[formName]) })
+      page.recalculate()
+      toolState(loanType + '/' + tool + ' 空表单')
+      page.fillSample()
+      assert.strictEqual(page.data[tool + 'Result'].valid, true, tool)
+      toolState(loanType + '/' + tool + ' 示例')
+    })
+    b3Type('lprForm', 'principal', '123')
+    page.fillSample()
+    assert.strictEqual(page.data.lprForm.principal, '100')
+    c2Open('home', 'prepay')
+    b3Tap('prepayForm', 'mode', 'exact')
+    ;['statement', 'daily'].forEach((settlementMode) => {
+      b3Tap('prepayForm', 'settlementMode', settlementMode)
+      assert.strictEqual(page.data.prepayResult.valid, true, settlementMode)
+      toolState('提前还款 ' + settlementMode)
+    })
+    b3Tap('prepayForm', 'settlementMode', 'statement')
+    b3Tap('prepayForm', 'mode', 'quick')
+
+    ;['car', 'home'].forEach((purpose) => {
+      ['equalPayment', 'equalPrincipal', 'balloon', 'interestOnly'].forEach((structure) => {
+        ['unknown', 'none', 'known'].forEach((feeStatus) => {
+          const source = '报价体检 ' + purpose + '/' + structure + '/' + feeStatus
+          const quote = readyQuote({
+            purpose, structure, feeStatus, months: purpose === 'car' ? '72' : '372', monthlyPayment: '4000', balloonAmount: '60000',
+            upfrontFee: feeStatus === 'known' ? '0' : '', periodicFee: '', claimedRate: '0.35', claimedRateMode: 'monthly', prepayKnown: ''
+          })
+          assert.strictEqual(quote.valid, true, source)
+          gather(source, page.data)
+          gather(source + ' 复制', r3bClipboard())
+          gather(source + ' PDF 内容', captureQuotePdf())
+          const texts = c2PdfTexts(writtenFile.data)
+          pdfTexts.push.apply(pdfTexts, texts)
+          gather(source + ' PDF', texts)
+        })
+      })
+    })
+    gather('报价体检无效', page.buildQuoteResult(quoteFixture({ principal: '' })))
+    page.openHistory()
+    gather('记录页', page.data)
+  } finally {
+    wx.showToast = realToast
+    wx.showModal = realModal
+    page.startNewQuote()
+    page.data.screenMode = 'tools'
+  }
+  ;['云鑫真实贷款计算器 | 本地测算报告', '本报告由小程序本地生成，测算结果仅供参考。', '本文件由小程序本地生成，测算结果仅供参考。'].forEach((text) => {
+    assert.ok(pdfTexts.includes(text), text)
+  })
+  ;['暂无明细', '请输入贷款本金', '用示例覆盖已填内容？', '当前填写的内容会换成示例数字，无法恢复。', '费用还未核对：当前年化和总成本只代表已录入项目的最低口径，不能据此比较报价。', '这是手动 LPR 情景测算；实际重定价日、计息天数和执行规则以合同及最新还款计划为准。'].forEach((text) => {
+    assert.ok(seen.some((value) => value.split('\n').includes(text)), text)
+  })
+  assert.deepStrictEqual(hits, [])
+})
+
+f('F3/F72 朋友圈单页模式做降级：不开分享菜单、不改状态栏、头部不按胶囊留白，隐藏用不了的入口并在顶部提示', () => {
+  assert.deepStrictEqual(JSON.parse(b5Read('app.json')).singlePage, { navigationBarFit: 'squeezed' })
+  const real = {
+    launch: wx.getLaunchOptionsSync,
+    rect: wx.getMenuButtonBoundingClientRect,
+    color: wx.setNavigationBarColor,
+    share: wx.showShareMenu,
+    query: page.createSelectorQuery
+  }
+  const restore = (key, value) => {
+    if (value) wx[key] = value
+    else delete wx[key]
+  }
+  const calls = { share: [], color: [] }
+  wx.showShareMenu = (options) => calls.share.push(options.menus)
+  wx.setNavigationBarColor = (options) => calls.color.push(options.frontColor)
+  wx.getMenuButtonBoundingClientRect = () => ({ top: 48, bottom: 80 })
+  page.createSelectorQuery = () => {
+    const chain = {
+      select() { return chain },
+      boundingClientRect() { return chain },
+      selectViewport() { return chain },
+      scrollOffset() { return chain },
+      exec(callback) { callback([{ bottom: 150 }, { scrollTop: 0 }]) }
+    }
+    return chain
+  }
+  const load = (launch) => {
+    restore('getLaunchOptionsSync', launch)
+    calls.share.length = 0
+    calls.color.length = 0
+    page.statusBarLimit = null
+    page.statusBarDark = false
+    page.onLoad()
+    page.data.screenMode = 'tools'
+    page.onPageScroll({ scrollTop: 0 })
+    page.onPageScroll({ scrollTop: 400 })
+    page.scrollToTop()
+  }
+  try {
+    load(() => ({ scene: 1154 }))
+    assert.strictEqual(page.data.singlePageMode, true)
+    assert.strictEqual(page.data.headerStyle, '')
+    assert.deepStrictEqual(calls, { share: [], color: [] })
+    ;[() => ({ scene: 1001 }), () => ({ scene: '1154' }), () => ({}), () => null, () => { throw new Error('not ready') }, null].forEach((launch, index) => {
+      load(launch)
+      assert.strictEqual(page.data.singlePageMode, false, String(index))
+      assert.strictEqual(page.data.headerStyle, 'padding-top: max(calc(72rpx + env(safe-area-inset-top)), 88px);', String(index))
+      assert.deepStrictEqual(calls, { share: [['shareAppMessage', 'shareTimeline']], color: ['#000000', '#ffffff'] }, String(index))
+    })
+  } finally {
+    restore('getLaunchOptionsSync', real.launch)
+    restore('getMenuButtonBoundingClientRect', real.rect)
+    restore('setNavigationBarColor', real.color)
+    restore('showShareMenu', real.share)
+    page.createSelectorQuery = real.query
+    page.statusBarLimit = null
+    page.statusBarDark = false
+    page.onLoad()
+    page.data.screenMode = 'tools'
+  }
+  assert.strictEqual(page.data.singlePageMode, false)
+
+  const wxml = b5Read('pages/index/index.wxml')
+  const tip = '<text class="single-page-tip" wx:if="{{singlePageMode}}">当前为朋友圈预览，可直接试算；复制、导出和保存需在完整小程序中使用。</text>'
+  assert.strictEqual(wxml.split(tip).length, 2)
+  assert.ok(wxml.indexOf(tip) < wxml.indexOf('screen-hero'))
+  assert.strictEqual(b5Decl('.single-page-tip', 'display'), 'block')
+  assert.ok(b5Rpx(b5Decl('.single-page-tip', 'font-size')) >= 24)
+  const guard = 'wx:if="{{!singlePageMode}}"'
+  const reportActions = b5Blocks(wxml, '<view class="quote-report-actions" ' + guard + '>')
+  assert.strictEqual(reportActions.length, 1)
+  ;['copyQuoteReport', 'exportQuoteReport', 'saveQuoteReport'].forEach((handler) => {
+    assert.ok(reportActions[0].includes('bindtap="' + handler + '"'), handler)
+  })
+  const entries = wxml.replace(reportActions[0], '').match(/<button\b[^>]*(?:bindtap="(?:copySummary|copyQuoteReport|exportQuoteReport|saveQuoteReport|exportSchedulePdf|openHistory)"|open-type="share")[^>]*>/g) || []
+  assert.strictEqual(entries.length, 14)
+  entries.forEach((tag) => assert.ok(tag.includes(guard), tag))
+  assert.ok(wxml.includes('<text class="schedule-truncate-note" ' + guard + '>分享只转发小程序，不带你的测算数据；明细请导出 PDF 后转发。</text>'))
+})
+
+f('F4 报价体检图标压成调色板 PNG，像素尺寸不变', () => {
+  const expected = {
+    'quote-arrow.png': [64, 54],
+    'quote-car.png': [180, 180],
+    'quote-clock.png': [66, 64],
+    'quote-home.png': [180, 180],
+    'quote-selected-check.png': [58, 58],
+    'quote-shield.png': [160, 160],
+    'quote-tip-check.png': [58, 62]
+  }
+  const files = fs.readdirSync(path.join(__dirname, '../assets')).filter((file) => /^quote-.*\.png$/.test(file)).sort()
+  assert.deepStrictEqual(files, Object.keys(expected))
+  let total = 0
+  files.forEach((file) => {
+    const buffer = fs.readFileSync(path.join(__dirname, '../assets', file))
+    assert.deepStrictEqual([buffer.readUInt32BE(16), buffer.readUInt32BE(20)], expected[file], file)
+    assert.strictEqual(buffer[25], 3, file)
+    total += buffer.length
+  })
+  assert.ok(total < 40 * 1024, String(total))
+})
+
+assert.deepStrictEqual(fFailures, [])
+
+const gFailures = []
+function g(name, fn) {
+  try {
+    fn()
+  } catch (error) {
+    gFailures.push(name + '：' + error.message)
+  }
+}
+const gCopyLines = () => c1Copy().split('\n')
+modalConfirm = true
+page.startNewQuote()
+page.data.screenMode = 'tools'
+page.setScheduleStart({ detail: { value: '' } })
+
+g('P1 按万填写的金额按十进制换算到分：29.3309465 万 = 293309.47 元', () => {
+  c2Open('home', 'payment')
+  page.fillSample()
+  b3Tap('paymentForm', 'inputMode', 'loan')
+  b3Tap('paymentForm', 'unit', 'wan')
+  b3Type('paymentForm', 'principal', '29.3309465')
+  const cents = c1HalfUp(293309465n, 10n)
+  assert.strictEqual(cents, 29330947n)
+  assert.strictEqual(page.data.paymentResult.valid, true, page.data.paymentResult.error)
+  assert.strictEqual(page.data.paymentResult.loanAmount, c1Money(cents))
+  assert.ok(gCopyLines().includes('贷款本金：' + c1Money(cents) + ' 元'))
+})
+
+g('P1 车贷/房贷来回切换：档位首付按“总价 × 比例”算到分再写进金额框，首付和贷款本金不变', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  b3Tap('paymentForm', 'unit', 'yuan')
+  b3Tap('paymentForm', 'inputMode', 'price')
+  b3Type('paymentForm', 'carPrice', '586618.93')
+  b3Tap('paymentForm', 'downRatio', '50')
+  const priceCents = 58661893n
+  const downCents = c1HalfUp(priceCents * 50n, 100n)
+  assert.strictEqual(downCents, 29330947n)
+  const expected = ['首付：' + c1Money(downCents) + ' 元', '贷款本金：' + c1Money(priceCents - downCents) + ' 元']
+  const shown = () => gCopyLines().filter((line) => /^(首付|贷款本金)：/.test(line))
+  assert.deepStrictEqual(shown(), expected)
+  b3LoanType('home')
+  assert.strictEqual(page.data.paymentForm.downRatio, '')
+  assert.strictEqual(page.data.paymentForm.carPrice, '58.661893')
+  assert.strictEqual(page.data.paymentForm.downPayment, '29.330947')
+  assert.deepStrictEqual(shown(), expected)
+  b3LoanType('car')
+  assert.strictEqual(page.data.paymentForm.downPayment, '293309.47')
+  assert.deepStrictEqual(shown(), expected)
+})
+
+g('P1 总价、首付填到分以下时先各自归整到分，首付 + 贷款本金 = 总价', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  b3Tap('paymentForm', 'inputMode', 'price')
+  const check = (unit, price, down, scale) => {
+    b3Tap('paymentForm', 'unit', unit)
+    b3Type('paymentForm', 'carPrice', price)
+    b3Type('paymentForm', 'downPayment', down)
+    const priceCents = c1HalfUp(BigInt(price.replace('.', '')), scale)
+    const downCents = c1HalfUp(BigInt(down.replace('.', '')), scale)
+    const lines = gCopyLines()
+    assert.strictEqual(page.data.paymentResult.valid, true, price + ' ' + page.data.paymentResult.error)
+    assert.ok(lines.includes('车价：' + c1Money(priceCents) + ' 元'), price + '\n' + lines.join('\n'))
+    assert.ok(lines.includes('首付：' + c1Money(downCents) + ' 元'), price + '\n' + lines.join('\n'))
+    assert.ok(lines.includes('贷款本金：' + c1Money(priceCents - downCents) + ' 元'), price + '\n' + lines.join('\n'))
+  }
+  check('yuan', '100000.005', '30000.004', 10n)
+  check('yuan', '200000.125', '60000.135', 10n)
+  check('yuan', '149999.994', '10000.005', 10n)
+  check('wan', '58.6618935', '10.0000049', 10n)
+  check('wan', '20.0000125', '6.0000135', 10n)
+  b3Tap('paymentForm', 'unit', 'yuan')
+})
+
+g('P5 折算利率的月供、前置费用填到分以下时先归整到分，总利息与显示的月供对得上', () => {
+  c2Open('car', 'actual')
+  page.fillSample()
+  b3Type('actualForm', 'claimedMonthlyRate', '')
+  b3Type('actualForm', 'monthlyPayment', '6750.555')
+  const paymentCents = c1HalfUp(6750555n, 10n)
+  assert.strictEqual(paymentCents, 675056n)
+  const interestCents = paymentCents * 36n - 20000000n
+  assert.strictEqual(c1Money(interestCents), '43020.16')
+  let lines = gCopyLines()
+  assert.ok(lines.includes('月供：' + c1Money(paymentCents) + ' 元'), lines.join('\n'))
+  assert.ok(lines.includes('总利息：' + c1Money(interestCents) + ' 元'), lines.join('\n'))
+  assert.strictEqual(page.data.actualResult.totalInterest, c1Money(interestCents))
+  assert.strictEqual(page.data.actualResult.totalPayment, c1Money(paymentCents * 36n))
+  b3Type('actualForm', 'upfrontFee', '0.004')
+  lines = gCopyLines()
+  assert.ok(lines.includes('前置费用：0.00 元'), lines.join('\n'))
+  assert.strictEqual(page.data.actualResult.comparisonLabelPrefix, '')
+  assert.strictEqual(page.data.actualResult.totalFinancingCost, c1Money(interestCents))
+  page.fillSample()
+})
+
+g('P2 报价体检切换用途：手填期数超过新用途上限时换成默认期数，没超的保留', () => {
+  page.startNewQuote()
+  r3bPurpose('home')
+  quoteInput('months', '360')
+  r3bPurpose('car')
+  assert.strictEqual(page.data.quoteForm.months, '36')
+  r3bPurpose('home')
+  assert.strictEqual(page.data.quoteForm.months, '360')
+  quoteInput('months', '121')
+  r3bPurpose('car')
+  assert.strictEqual(page.data.quoteForm.months, '36')
+  quoteInput('months', '120')
+  r3bPurpose('home')
+  assert.strictEqual(page.data.quoteForm.months, '120')
+  r3bPurpose('car')
+  assert.strictEqual(page.data.quoteForm.months, '120')
+  page.nextQuoteStep()
+  quoteInput('principal', '200000')
+  page.nextQuoteStep()
+  assert.strictEqual(page.data.quoteStep, 3)
+  page.startNewQuote()
+  page.data.screenMode = 'tools'
+})
+
+g('P3 尾款贷对比的等额本息月供取明细第 1 期实际金额：3137.25 元、1 期、年化 24% 是 3200.00 元', () => {
+  c2Open('car', 'balloon')
+  page.fillSample()
+  b3Tap('balloonForm', 'unit', 'yuan')
+  b3Type('balloonForm', 'principal', '3137.25')
+  b3Type('balloonForm', 'months', '1')
+  b3Type('balloonForm', 'annualRate', '24')
+  b3Type('balloonForm', 'balloonAmount', '0')
+  const interestCents = c1HalfUp(313725n * 2n, 100n)
+  const paymentCents = 313725n + interestCents
+  assert.strictEqual(paymentCents, 320000n)
+  assert.strictEqual(page.data.balloonResult.valid, true, page.data.balloonResult.error)
+  assert.strictEqual(page.data.balloonResult.normalMonthly, c1Money(paymentCents))
+  assert.strictEqual(page.data.balloonResult.normalInterest, c1Money(interestCents))
+  const lines = gCopyLines()
+  assert.ok(lines.includes('对比等额本息：月供 ' + c1Money(paymentCents) + ' 元 / 总利息 ' + c1Money(interestCents) + ' 元'), lines.join('\n'))
+  page.fillSample()
+})
+
+g('P4 折算利率填了标注利率时，复制文本带口径倍数和月息差，叫法与结果格一致', () => {
+  ;['口径倍数', '月息差'].forEach((label) => {
+    assert.ok(fLines.some((line) => line.includes('<text>{{actualResult.comparisonLabelPrefix}}' + label + '</text>')), label)
+  })
+  c2Open('car', 'actual')
+  page.fillSample()
+  const irr = annuityMonthlyRate(200000, 6750, 36)
+  let lines = gCopyLines()
+  assert.ok(lines.includes('口径倍数：' + (Math.round(irr / 0.0059 * 100) / 100).toFixed(2) + ' 倍'), lines.join('\n'))
+  assert.ok(lines.includes('月息差：' + b3Pct4(irr - 0.0059)), lines.join('\n'))
+  assert.ok(lines.indexOf('月息差：' + b3Pct4(irr - 0.0059)) < lines.findIndex((line) => line.startsWith('总利息：')))
+  b3Type('actualForm', 'upfrontFee', '6000')
+  const feeIrr = annuityMonthlyRate(200000 - 6000, 6750, 36)
+  lines = gCopyLines()
+  assert.ok(lines.includes('含费口径倍数：' + (Math.round(feeIrr / 0.0059 * 100) / 100).toFixed(2) + ' 倍'), lines.join('\n'))
+  assert.ok(lines.includes('含费月息差：' + b3Pct4(feeIrr - 0.0059)), lines.join('\n'))
+  assert.ok(lines.includes('含费口径倍数：' + page.data.actualResult.claimedMultiple))
+  assert.ok(lines.includes('含费月息差：' + page.data.actualResult.claimedMonthlyGap))
+  b3Type('actualForm', 'claimedMonthlyRate', '0')
+  lines = gCopyLines()
+  assert.ok(lines.includes('含费口径倍数：对外为 0，无法计算'), lines.join('\n'))
+  assert.ok(lines.includes('含费月息差：' + b3Pct4(feeIrr)), lines.join('\n'))
+  b3Type('actualForm', 'claimedMonthlyRate', '')
+  lines = gCopyLines()
+  assert.ok(!lines.some((line) => /口径倍数|月息差/.test(line)), lines.join('\n'))
+  page.fillSample()
+})
+
+g('P6 报价结果页的现金提示按用途写：买房写定金，买车写押金', () => {
+  const hints = fLines.filter((line) => line.includes('这不是签约当天总现金'))
+  assert.deepStrictEqual(hints, [
+    '<text class="quote-form-hint">这不是签约当天总现金；首付、{{quoteResult.purpose == \'home\' ? \'定金\' : \'押金\'}}和同日多笔费用请按实际相加。</text>'
+  ])
+})
+
+g('P7 落地总价复制文本和报错里的必选装叫法与界面一致', () => {
+  assert.ok(c1Label('必选装/礼包') && c1Label('分期必选装'))
+  c2Open('car', 'carCost')
+  page.fillSample()
+  b3Type('carCostForm', 'installmentRequiredOptions', '6000')
+  const lines = gCopyLines()
+  assert.ok(lines.includes('必选装/礼包：3000.00 元'), lines.join('\n'))
+  assert.ok(lines.includes('分期必选装：6000.00 元'), lines.join('\n'))
+  b3Type('carCostForm', 'installmentRequiredOptions', '.')
+  assert.strictEqual(page.data.carCostResult.error, '分期必选装格式不正确')
+  b3Type('carCostForm', 'installmentRequiredOptions', '')
+  b3Type('carCostForm', 'requiredOptions', '.')
+  assert.strictEqual(page.data.carCostResult.error, '必选装/礼包格式不正确')
+  page.fillSample()
+})
+
+g('P8 尾款、首付按比例正好半分时进位：553548.45 元 × 30% = 166064.54 元', () => {
+  c2Open('car', 'balloon')
+  page.fillSample()
+  b3Tap('balloonForm', 'unit', 'yuan')
+  b3Type('balloonForm', 'principal', '553548.45')
+  b3Tap('balloonForm', 'balloonRatio', '30')
+  const cents = c1HalfUp(55354845n * 30n, 100n)
+  assert.strictEqual(cents, 16606454n)
+  assert.strictEqual(page.data.balloonResult.valid, true, page.data.balloonResult.error)
+  assert.strictEqual(page.data.balloonResult.balloonAmount, c1Money(cents))
+  assert.ok(gCopyLines().includes('尾款：' + c1Money(cents) + ' 元'))
+  assert.strictEqual(page.data.balloonRatioAmountHint, '按贷款本金的 30% 约 ' + c1Money(cents) + ' 元')
+  page.fillSample()
+  c2Open('car', 'payment')
+  page.fillSample()
+  b3Tap('paymentForm', 'unit', 'yuan')
+  b3Tap('paymentForm', 'inputMode', 'price')
+  b3Type('paymentForm', 'carPrice', '553548.45')
+  b3Tap('paymentForm', 'downRatio', '30')
+  assert.strictEqual(page.data.downRatioAmountHint, '按比例约 ' + c1Money(cents) + ' 元')
+  assert.ok(gCopyLines().includes('首付：' + c1Money(cents) + ' 元'))
+  page.fillSample()
+})
+
+g('P9/T3 手填期数后点一键示例，再切贷款类型，期数跟新类型默认值走', () => {
+  ;['36', '24'].forEach((months) => {
+    c2Open('car', 'payment')
+    b3Type('paymentForm', 'months', months)
+    page.fillSample()
+    b3LoanType('home')
+    assert.strictEqual(page.data.paymentForm.months, '360', '手填 ' + months)
+  })
+})
+
+g('T3 从用途卡片新建报价后期数标记复位：手填 48 期后新建买车报价，改选买房是 360 期', () => {
+  page.startNewQuote()
+  r3bPurpose('car')
+  quoteInput('months', '48')
+  page.resetQuoteForPurpose('car')
+  r3bPurpose('home')
+  assert.strictEqual(page.data.quoteForm.months, '360')
+  page.startNewQuote()
+  page.data.screenMode = 'tools'
+})
+
+g('T4 对比签名：本金、尾款填 3 位小数与归整到分的写法是同一份', () => {
+  const signature = (overrides) => {
+    const form = quoteFixture(overrides)
+    return page.quoteComparisonSignature({ purpose: form.purpose }, form)
+  }
+  assert.strictEqual(signature({ principal: '158543.212' }), signature({ principal: '158543.21' }))
+  assert.strictEqual(
+    signature({ structure: 'balloon', monthlyPayment: '4000', balloonAmount: '54992.289' }),
+    signature({ structure: 'balloon', monthlyPayment: '4000', balloonAmount: '54992.29' })
+  )
+  assert.notStrictEqual(signature({ principal: '158543.21' }), signature({ principal: '158543.22' }))
+})
+
+g('T4 等额本金首月还款填 3 位小数：结果与归整到分后的写法相同', () => {
+  const quote = (monthlyPayment) => page.buildQuoteResult(quoteFixture({
+    purpose: 'home', principal: '230815.38', months: '2', structure: 'equalPrincipal', monthlyPayment, feeStatus: 'none'
+  }))
+  const typed = quote('116370.635')
+  assert.strictEqual(typed.valid, true, typed.error)
+  assert.strictEqual(typed.totalFinancingCost, quote('116370.64').totalFinancingCost)
+  const principalCents = 23081538n
+  const firstPrincipal = principalCents / 2n
+  const firstInterest = c1HalfUp(116370635n, 10n) - firstPrincipal
+  const secondInterest = c1HalfUp((principalCents - firstPrincipal) * firstInterest, principalCents)
+  assert.strictEqual(typed.totalFinancingCost, c1Money(firstInterest + secondInterest))
+})
+
+g('T4 报价体检前置费用 0.004 元归整后是 0：提示填写金额为 0', () => {
+  const result = page.buildQuoteResult(quoteFixture({ feeStatus: 'known', upfrontFee: '0.004', periodicFee: '0' }))
+  assert.strictEqual(result.valid, true, result.error)
+  assert.ok(result.checklist.some((line) => line.includes('填写金额为 0')), result.checklist.join('\n'))
+})
+
+g('T5 尾款比例的基数先归整到分：本金 537129.628 元 × 50% = 268564.82 元', () => {
+  c2Open('car', 'balloon')
+  page.setData({ balloonForm: { principal: '537129.628', months: '60', annualRate: '15.24', rateMode: 'annual', balloonRatio: '', balloonAmount: '', unit: 'yuan' } })
+  b3Tap('balloonForm', 'balloonRatio', '50')
+  const cents = c1HalfUp(c1HalfUp(537129628n, 10n) * 50n, 100n)
+  assert.strictEqual(cents, 26856482n)
+  assert.strictEqual(page.data.balloonResult.valid, true, page.data.balloonResult.error)
+  assert.strictEqual(page.data.balloonResult.balloonAmount, c1Money(cents))
+  assert.strictEqual(page.data.balloonRatioAmountHint, '按贷款本金的 50% 约 ' + c1Money(cents) + ' 元')
+  page.fillSample()
+})
+
+g('T5 首付比例的基数先归整到分：车价 1543960.914 元 × 40% = 617584.36 元', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  b3Tap('paymentForm', 'unit', 'yuan')
+  b3Tap('paymentForm', 'inputMode', 'price')
+  b3Type('paymentForm', 'months', '12')
+  b3Type('paymentForm', 'annualRate', '15.24')
+  b3Type('paymentForm', 'carPrice', '1543960.914')
+  b3Tap('paymentForm', 'downRatio', '40')
+  const priceCents = c1HalfUp(1543960914n, 10n)
+  const downCents = c1HalfUp(priceCents * 40n, 100n)
+  assert.strictEqual(downCents, 61758436n)
+  assert.strictEqual(page.data.downRatioAmountHint, '按比例约 ' + c1Money(downCents) + ' 元')
+  const lines = gCopyLines()
+  assert.ok(lines.includes('首付：' + c1Money(downCents) + ' 元'), lines.join('\n'))
+  assert.ok(lines.includes('贷款本金：' + c1Money(priceCents - downCents) + ' 元'), lines.join('\n'))
+  page.fillSample()
+})
+
+g('T6 落地总价两个选填项同时填错，报界面上最靠上的那个', () => {
+  c2Open('car', 'carCost')
+  const bothWrong = (upper, lower) => {
+    page.fillSample()
+    b3Type('carCostForm', lower, '.')
+    b3Type('carCostForm', upper, '.')
+    return page.data.carCostResult.error
+  }
+  assert.strictEqual(bothWrong('discount', 'purchaseTax'), '优惠金额格式不正确')
+  assert.strictEqual(bothWrong('insurance', 'registrationFee'), '保险格式不正确')
+  assert.strictEqual(bothWrong('registrationFee', 'requiredOptions'), '上牌费用格式不正确')
+  assert.strictEqual(bothWrong('installmentDiscount', 'installmentInsurance'), '分期优惠格式不正确')
+  page.fillSample()
+})
+
+g('T7 金额格：首组以 0 开头的千分位按格式不正确报错', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  b3Tap('paymentForm', 'unit', 'yuan')
+  ;['0,031', '000,031', '0,000', '01,000'].forEach((value) => {
+    b3Type('paymentForm', 'principal', value)
+    assert.strictEqual(page.data.paymentResult.error, '贷款本金格式不正确', value)
+  })
+  b3Type('paymentForm', 'principal', '1,000')
+  assert.strictEqual(page.data.paymentResult.loanAmount, '1000.00')
+  page.fillSample()
+})
+
+g('T7/T11 比例解析不出数时不显示“按比例约”提示，也不按旧规则当成 30% / 10% / 40% 去算', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  b3Tap('paymentForm', 'unit', 'yuan')
+  b3Tap('paymentForm', 'inputMode', 'price')
+  b3Type('paymentForm', 'carPrice', '200000')
+  b3Type('paymentForm', 'downRatio', '30')
+  assert.strictEqual(page.data.downRatioAmountHint, '按比例约 ' + c1Money(20000000n * 30n / 100n) + ' 元')
+  ;['3,0', '1e1', 'abc', '，', '.'].forEach((value) => {
+    b3Type('paymentForm', 'downRatio', value)
+    assert.strictEqual(page.data.paymentResult.error, '首付比例格式不正确', value)
+    assert.strictEqual(page.data.downRatioAmountHint, '', value)
+  })
+  b3Type('paymentForm', 'downRatio', '')
+  page.fillSample()
+  c2Open('car', 'balloon')
+  page.fillSample()
+  b3Tap('balloonForm', 'unit', 'yuan')
+  b3Type('balloonForm', 'principal', '200000')
+  b3Type('balloonForm', 'balloonRatio', '40')
+  assert.strictEqual(page.data.balloonRatioAmountHint, '按贷款本金的 40% 约 ' + c1Money(20000000n * 40n / 100n) + ' 元')
+  ;['4,0', '1e1', 'abc'].forEach((value) => {
+    b3Type('balloonForm', 'balloonRatio', value)
+    assert.strictEqual(page.data.balloonResult.error, '尾款比例格式不正确', value)
+    assert.strictEqual(page.data.balloonRatioAmountHint, '', value)
+  })
+  page.fillSample()
+})
+
+g('T8 组合贷商贷本金为 0 时复制文本不写商贷利率', () => {
+  c2Open('home', 'combo')
+  page.fillSample()
+  b3Type('comboForm', 'commercialPrincipal', '0')
+  b3Type('comboForm', 'commercialRate', '.')
+  assert.strictEqual(page.data.comboResult.valid, true, page.data.comboResult.error)
+  const lines = gCopyLines()
+  assert.ok(lines.includes('商贷：0.00 元'), lines.join('\n'))
+  page.fillSample()
+})
+
+g('T8 一键示例确认框：确认键写“用示例”，取消键写“继续填写”', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  b3Type('paymentForm', 'principal', '123456')
+  lastModalOptions = undefined
+  page.fillSample()
+  assert.ok(lastModalOptions, '已填内容时要先弹确认')
+  assert.strictEqual(lastModalOptions.confirmText, '用示例')
+  assert.strictEqual(lastModalOptions.cancelText, '继续填写')
+})
+
+g('T8 快速估算：剩余本金超限和违约金超限同时出现时，先报靠上的剩余本金', () => {
+  c2Open('home', 'prepay')
+  b3Tap('prepayForm', 'mode', 'quick')
+  page.fillSample()
+  b3Tap('prepayForm', 'penaltyMode', 'amount')
+  b3Type('prepayForm', 'penaltyAmount', '99999')
+  b3Type('prepayForm', 'currentBalance', '99999')
+  assert.strictEqual(page.data.prepayResult.error, '当前剩余本金不能超过原贷款本金')
+  b3Type('prepayForm', 'currentBalance', '')
+  assert.strictEqual(page.data.prepayResult.error, '违约金额不能超过提前归还本金，请核对金额和单位（当前按万填写）')
+  b3Tap('prepayForm', 'penaltyMode', 'percent')
+  page.fillSample()
+})
+
+g('T8 “改回按期数显示”有按下反馈', () => {
+  assert.strictEqual(b5Decl('.schedule-reset:active', 'transform'), 'scale(0.98)')
+})
+
+g('PD3 导出时接口同步抛异常或只回调 complete，“导出中”标记都会复位，再点能照常导出', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  readyQuote({ monthlyPayment: '6750', feeStatus: 'none' })
+  page.data.screenMode = 'tools'
+  const savedFileSystem = wx.getFileSystemManager
+  const savedOpen = wx.openDocument
+  const writes = []
+  const removed = []
+  const expectedRemoved = []
+  const pendingOpens = []
+  let writeMode = 'success'
+  let openMode = 'success'
+  wx.getFileSystemManager = () => ({
+    writeFile(options) {
+      writes.push(options)
+      if (writeMode === 'throw') throw new Error('writeFile exploded')
+      if (writeMode !== 'completeOnly') options.success()
+      if (options.complete) options.complete()
+    },
+    unlink(options) { removed.push(options.filePath) }
+  })
+  wx.openDocument = (options) => {
+    if (openMode === 'pending') {
+      pendingOpens.push(options)
+      return
+    }
+    if (openMode === 'throw') {
+      expectedRemoved.push(options.filePath)
+      throw new Error('openDocument exploded')
+    }
+    if (openMode !== 'completeOnly') options.success()
+    if (options.complete) options.complete()
+  }
+  const attempt = (method) => {
+    const before = writes.length
+    toastOptions = undefined
+    page[method]()
+    return { wrote: writes.length - before, toast: toastOptions ? toastOptions.title : '', busy: Boolean(page.exportingPdf) }
+  }
+  try {
+    ;[
+      ['openDocument 只回调 complete', () => { openMode = 'completeOnly' }, ''],
+      ['openDocument 同步抛异常', () => { openMode = 'throw' }, '打开PDF失败'],
+      ['writeFile 同步抛异常', () => { writeMode = 'throw' }, '导出失败'],
+      ['writeFile 只回调 complete', () => { writeMode = 'completeOnly' }, '导出失败']
+    ].forEach(([name, breakIt, toast]) => {
+      ;[['exportSchedulePdf', 'exportQuoteReport'], ['exportQuoteReport', 'exportSchedulePdf']].forEach(([first, other]) => {
+        writeMode = 'success'
+        openMode = 'success'
+        breakIt()
+        assert.deepStrictEqual(attempt(first), { wrote: 1, toast, busy: false }, name + ' / ' + first)
+        writeMode = 'success'
+        openMode = 'success'
+        assert.deepStrictEqual(attempt(other), { wrote: 1, toast: '', busy: false }, name + ' 之后换另一个导出')
+        assert.deepStrictEqual(attempt(first), { wrote: 1, toast: '', busy: false }, name + ' 之后再点原导出')
+      })
+    })
+    assert.strictEqual(expectedRemoved.length, 2)
+    assert.deepStrictEqual(removed, expectedRemoved)
+
+    openMode = 'pending'
+    assert.deepStrictEqual(attempt('exportSchedulePdf'), { wrote: 1, toast: '', busy: true })
+    assert.deepStrictEqual(attempt('exportQuoteReport'), { wrote: 0, toast: '', busy: true })
+    pendingOpens[0].success()
+    if (pendingOpens[0].complete) pendingOpens[0].complete()
+    assert.strictEqual(Boolean(page.exportingPdf), false)
+    assert.deepStrictEqual(attempt('exportQuoteReport'), { wrote: 1, toast: '', busy: true })
+    if (pendingOpens[0].complete) pendingOpens[0].complete()
+    assert.strictEqual(Boolean(page.exportingPdf), true, '上一次导出迟到的 complete 不能把这一次的标记复位')
+    assert.deepStrictEqual(attempt('exportSchedulePdf'), { wrote: 0, toast: '', busy: true })
+    pendingOpens[1].fail()
+    assert.strictEqual(toastOptions.title, '打开PDF失败')
+    if (pendingOpens[1].complete) pendingOpens[1].complete()
+    assert.strictEqual(Boolean(page.exportingPdf), false)
+    assert.deepStrictEqual(removed, expectedRemoved.concat([writes[writes.length - 1].filePath]))
+  } finally {
+    wx.getFileSystemManager = savedFileSystem
+    wx.openDocument = savedOpen
+    page.exportingPdf = false
+    page.startNewQuote()
+    page.data.screenMode = 'tools'
+  }
+  writtenFile = undefined
+  page.exportSchedulePdf()
+  assert.ok(writtenFile && /loan-schedule-\d+\.pdf$/.test(writtenFile.filePath))
+})
+
+g('PD3 记录已满时确认框接口同步抛异常或只回调 complete，“保存中”标记都会复位，再点能照常保存', () => {
+  delete localStorage[historyKey]
+  const start = Date.UTC(2026, 0, 1)
+  for (let i = 0; i < historyModule.MAX_ITEMS; i += 1) {
+    historyModule.save({ id: 'pd3-' + i, createdAt: start + i * 1000, loanType: 'car', tool: 'quote', title: '买车报价体检', summary: '', form: quoteFixture({ monthlyPayment: String(6000 + i) }), amounts: {} })
+  }
+  const realShowModal = wx.showModal
+  const count = (payment) => historyModule.load().filter((item) => item.form.monthlyPayment === payment).length
+  let shown = 0
+  try {
+    readyQuote({ monthlyPayment: '7000' })
+    wx.showModal = () => {
+      shown += 1
+      throw new Error('showModal exploded')
+    }
+    toastOptions = undefined
+    page.saveQuoteReport()
+    assert.strictEqual(shown, 1)
+    assert.strictEqual(toastOptions && toastOptions.title, '保存失败，请重试')
+    assert.strictEqual(Boolean(page.quoteSaving), false)
+    assert.strictEqual(count('7000'), 0)
+    wx.showModal = (options) => {
+      shown += 1
+      if (options.complete) options.complete()
+    }
+    page.saveQuoteReport()
+    assert.strictEqual(shown, 2)
+    assert.strictEqual(Boolean(page.quoteSaving), false, '只回调 complete 也要复位')
+    assert.strictEqual(count('7000'), 0)
+    wx.showModal = (options) => {
+      shown += 1
+      options.success({ confirm: true, cancel: false })
+      if (options.complete) options.complete()
+    }
+    page.saveQuoteReport()
+    assert.strictEqual(shown, 3)
+    assert.strictEqual(toastOptions.title, '已保存到本机')
+    assert.strictEqual(count('7000'), 1)
+    assert.strictEqual(historyModule.load().length, historyModule.MAX_ITEMS)
+    assert.ok(!historyModule.load().some((item) => item.id === 'pd3-0'))
+    assert.ok(historyModule.load().some((item) => item.id === 'pd3-1'))
+  } finally {
+    wx.showModal = realShowModal
+    page.quoteSaving = false
+  }
+  delete localStorage[historyKey]
+  page.startNewQuote()
+  page.data.screenMode = 'tools'
+})
+
+g('PD4 快速估算：提前归还本金和违约金额同时超限时，先报界面上靠上的提前归还本金', () => {
+  assert.ok(r3bWxml.indexOf('data-form="prepayForm" data-field="prepayAmount"') > 0)
+  assert.ok(r3bWxml.indexOf('data-form="prepayForm" data-field="prepayAmount"') < r3bWxml.indexOf('data-form="prepayForm" data-field="penaltyAmount"'))
+  c2Open('home', 'prepay')
+  b3Tap('prepayForm', 'mode', 'quick')
+  page.fillSample()
+  b3Tap('prepayForm', 'penaltyMode', 'amount')
+  b3Type('prepayForm', 'prepayAmount', '120')
+  b3Type('prepayForm', 'penaltyAmount', '3000')
+  assert.strictEqual(page.data.prepayResult.error, '提前归还本金不能超过剩余本金')
+  b3Type('prepayForm', 'prepayAmount', '10')
+  assert.strictEqual(page.data.prepayResult.error, '违约金额不能超过提前归还本金，请核对金额和单位（当前按万填写）')
+  b3Type('prepayForm', 'penaltyAmount', '0.3')
+  assert.strictEqual(page.data.prepayResult.valid, true, page.data.prepayResult.error)
+  b3Tap('prepayForm', 'penaltyMode', 'percent')
+  page.fillSample()
+})
+
+g('PD5 按万填写的金额先归整到分：只知总利息，本金 78.2605 万、总利息 15.9002 万、24 期，折算月供 39233.63 元', () => {
+  c2Open('car', 'actual')
+  page.fillSample()
+  b3Tap('actualForm', 'unit', 'wan')
+  b3Tap('actualForm', 'inputMode', 'interest')
+  b3Type('actualForm', 'principal', '78.2605')
+  b3Type('actualForm', 'totalInterest', '15.9002')
+  b3Type('actualForm', 'months', '24')
+  const principalCents = c1HalfUp(782605n * 1000000n, 10000n)
+  const interestCents = c1HalfUp(159002n * 1000000n, 10000n)
+  const paymentCents = c1HalfUp(principalCents + interestCents, 24n)
+  assert.strictEqual(paymentCents, 3923363n)
+  assert.strictEqual(page.data.actualResult.valid, true, page.data.actualResult.error)
+  const lines = gCopyLines()
+  assert.ok(lines.includes('本金：' + c1Money(principalCents) + ' 元'), lines.join('\n'))
+  assert.ok(lines.includes('折算月供：' + c1Money(paymentCents) + ' 元'), lines.join('\n'))
+  assert.ok(lines.includes('总利息：' + c1Money(interestCents) + ' 元'), lines.join('\n'))
+  b3Tap('actualForm', 'inputMode', 'payment')
+  b3Tap('actualForm', 'unit', 'yuan')
+  page.fillSample()
+})
+
+g('平息换算按年化费率填写时总利息正好半分进位，来回切换年化和月费率结果不变', () => {
+  const samples = [[10001, 700, 6], [12347, 550, 12], [10001, 420, 6], [350000, 708, 36]]
+  let seed = 20261223n
+  const next = (max) => {
+    seed = (seed * 6364136223846793005n + 1442695040888963407n) & 0xffffffffffffffffn
+    return Number((seed >> 33n) % BigInt(max))
+  }
+  for (let i = 0; i < 800; i += 1) samples.push([1000 + next(499000), 100 + next(1400), [6, 12, 18, 24, 36, 48, 60][next(7)]])
+  let halves = 0
+  samples.forEach(([principal, rateBp, months]) => {
+    const numerator = BigInt(principal) * 100n * BigInt(rateBp) * BigInt(months)
+    const divisor = 120000n
+    if (numerator % divisor * 2n === divisor) halves += 1
+    const interestCents = (numerator * 2n + divisor) / (divisor * 2n)
+    const text = (cents) => (cents / 100n) + '.' + String(cents % 100n).padStart(2, '0')
+    page.setData({ flatForm: { principal: String(principal), months: String(months), monthlyFlatRate: String(rateBp / 100), rateMode: 'annual', unit: 'yuan' } })
+    const label = principal + '/' + rateBp + '/' + months
+    ;['annual', 'monthly', 'annual'].forEach((mode) => {
+      if (page.data.flatForm.rateMode !== mode) page.setFormValue({ currentTarget: { dataset: { form: 'flatForm', field: 'rateMode', value: mode } } })
+      const result = page.buildFlatResult()
+      assert.strictEqual(result.valid, true, label + ' ' + mode)
+      assert.strictEqual(result.totalInterest, text(interestCents), label + ' ' + mode)
+    })
+  })
+  assert.ok(halves >= 20, String(halves))
+})
+
+assert.deepStrictEqual(gFailures, [])
 
 console.log('page checks passed')

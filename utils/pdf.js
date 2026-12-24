@@ -82,7 +82,7 @@ function toolLabel(value) {
   return labels[value] || value || '-'
 }
 
-function pageContent(options, rows, pageIndex, pageCount, summary) {
+function pageContent(options, rows, pageIndex, pageCount, summary, summaryOnly) {
   var content = ''
   content += textLine(16, 40, 800, '云鑫真实贷款计算器')
   content += textLine(10, 40, 780, '还款明细')
@@ -100,6 +100,8 @@ function pageContent(options, rows, pageIndex, pageCount, summary) {
   for (var s = 0; s < lines.length; s += 1) {
     content += textLine(9, 40, 724 - s * SUMMARY_LINE_HEIGHT, lines[s])
   }
+  var footer = textLine(8, 40, 36, '本文件由小程序本地生成，测算结果仅供参考。')
+  if (summaryOnly) return content + footer
   var offset = lines.length * SUMMARY_LINE_HEIGHT
   // 没设首期年月时第一列是期序号 1、2、3，表头跟着写“期数”。
   content += textLine(9, 40, 716 - offset, options.startMonth ? '月份' : '期数')
@@ -121,8 +123,7 @@ function pageContent(options, rows, pageIndex, pageCount, summary) {
     y -= 18
   }
 
-  content += textLine(8, 40, 36, '本文件由小程序本地生成，测算结果仅供参考。')
-  return content
+  return content + footer
 }
 
 function createPdfDocument(pageContents) {
@@ -170,14 +171,15 @@ function createPdfDocument(pageContents) {
 }
 
 var SUMMARY_LINE_HEIGHT = 14
+var SUMMARY_LINES_PER_PAGE = 42
 
 function summaryLines(value) {
   var source = Array.isArray(value) ? value : String(value === undefined || value === null ? '' : value).split('\n')
   var lines = []
-  for (var i = 0; i < source.length && lines.length < 16; i += 1) {
+  for (var i = 0; i < source.length; i += 1) {
     lines = lines.concat(wrapReportText(source[i], 54))
   }
-  return lines.slice(0, 16)
+  return lines
 }
 
 function createSchedulePdf(options) {
@@ -185,14 +187,22 @@ function createSchedulePdf(options) {
   var rows = options.rows || []
   var rowsPerPage = 34
   var summary = summaryLines(options.summary)
-  var firstPageRows = rowsPerPage - Math.ceil(summary.length * SUMMARY_LINE_HEIGHT / 18)
-  var pageCount = 1 + Math.ceil(Math.max(0, rows.length - firstPageRows) / rowsPerPage)
-  var pages = []
+  var layouts = []
+  var summaryAt = 0
+  var rowAt = 0
 
-  for (var p = 0; p < pageCount; p += 1) {
-    var start = p === 0 ? 0 : firstPageRows + (p - 1) * rowsPerPage
-    var pageRows = rows.slice(start, p === 0 ? firstPageRows : start + rowsPerPage)
-    pages.push(pageContent(options, pageRows, p, pageCount, p === 0 ? summary : []))
+  do {
+    var lines = summary.slice(summaryAt, summaryAt + SUMMARY_LINES_PER_PAGE)
+    summaryAt += lines.length
+    var summaryOnly = summaryAt < summary.length
+    var capacity = summaryOnly ? 0 : rowsPerPage - Math.ceil(lines.length * SUMMARY_LINE_HEIGHT / 18)
+    layouts.push({ summary: lines, rows: rows.slice(rowAt, rowAt + capacity), summaryOnly: summaryOnly })
+    rowAt += capacity
+  } while (summaryAt < summary.length || rowAt < rows.length)
+
+  var pages = []
+  for (var p = 0; p < layouts.length; p += 1) {
+    pages.push(pageContent(options, layouts[p].rows, p, layouts.length, layouts[p].summary, layouts[p].summaryOnly))
   }
 
   return createPdfDocument(pages)
@@ -210,6 +220,7 @@ function safeReportText(value, maxLength) {
 
 // 换行宽度按“全角字 = 1、ASCII = 0.5”估算；切点落在数字/百分比/英文中间时退回到这一段开头。
 var NO_BREAK_PATTERN = /[0-9A-Za-z.,%+\-\/≥≤]/
+var LINE_START_FORBIDDEN = /[，。；：、！？）》」』】”’,.;:!?)%]/
 
 function charWidth(char) {
   return char >= ' ' && char <= '~' ? 0.5 : 1
@@ -234,6 +245,7 @@ function wrapSourceLine(source, maxWidth, lines) {
     // 整段比一行还长时只能硬切。
     if (start > 0) cut = start
     if (cut === 0) cut = 1
+    for (var merged = 0; merged < 2 && LINE_START_FORBIDDEN.test(source.charAt(cut)); merged += 1) cut += 1
     lines.push(source.slice(0, cut).replace(/\s+$/, ''))
     source = source.slice(cut).replace(/^\s+/, '')
   }
@@ -318,19 +330,41 @@ function buildReportLines(report) {
   return lines
 }
 
+var REPORT_TOP_Y = 758
+var REPORT_BOTTOM_Y = 60
+
+function reportLineHeight(line) {
+  return line.type === 'section' ? 22 : 18
+}
+
+function paginateReportLines(lines) {
+  var pages = [[]]
+  var y = REPORT_TOP_Y
+  for (var i = 0; i < lines.length; i += 1) {
+    var lowest = lines[i].type === 'section' ? y - reportLineHeight(lines[i]) : y
+    if (pages[pages.length - 1].length && lowest < REPORT_BOTTOM_Y) {
+      pages.push([])
+      y = REPORT_TOP_Y
+    }
+    pages[pages.length - 1].push(lines[i])
+    y -= reportLineHeight(lines[i])
+  }
+  return pages
+}
+
 function quoteReportPageContent(title, lines, pageIndex, pageCount) {
   var content = ''
   var pageTitle = title + (pageIndex > 0 ? '（续）' : '')
   content += textLine(16, 40, 800, pageTitle)
-  content += textLine(8, 40, 782, '本地测算报告')
+  content += textLine(8, 40, 782, '云鑫真实贷款计算器 | 本地测算报告')
   content += textLine(8, 450, 782, '页码：' + (pageIndex + 1) + '/' + pageCount)
 
-  var y = 758
+  var y = REPORT_TOP_Y
   for (var i = 0; i < lines.length; i += 1) {
     var line = lines[i]
     var isSection = line.type === 'section'
     content += textLine(isSection ? 10 : 9, isSection ? 40 : 54, y, line.text)
-    y -= isSection ? 22 : 18
+    y -= reportLineHeight(line)
   }
 
   content += textLine(8, 40, 36, '本报告由小程序本地生成，测算结果仅供参考。')
@@ -340,18 +374,11 @@ function quoteReportPageContent(title, lines, pageIndex, pageCount) {
 function createQuoteReportPdf(report) {
   report = report || {}
   var title = safeReportText(report.title, 80) || '贷款测算报告'
-  var lines = buildReportLines(report)
-  var linesPerPage = 30
-  var pageCount = Math.max(1, Math.ceil(lines.length / linesPerPage))
+  var pageLines = paginateReportLines(buildReportLines(report))
   var pages = []
 
-  for (var i = 0; i < pageCount; i += 1) {
-    pages.push(quoteReportPageContent(
-      title,
-      lines.slice(i * linesPerPage, (i + 1) * linesPerPage),
-      i,
-      pageCount
-    ))
+  for (var i = 0; i < pageLines.length; i += 1) {
+    pages.push(quoteReportPageContent(title, pageLines[i], i, pageLines.length))
   }
 
   return createPdfDocument(pages)

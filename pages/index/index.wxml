@@ -1,4 +1,5 @@
 <view class="page quote-page">
+  <text class="single-page-tip" wx:if="{{singlePageMode}}">当前为朋友圈预览，可直接试算；复制、导出和保存需在完整小程序中使用。</text>
   <!-- 首页：报价体检入口 -->
   <view wx:if="{{screenMode == 'home'}}" class="home-screen">
     <view class="home-hero screen-hero" style="{{headerStyle}}">
@@ -12,7 +13,7 @@
             <text class="home-brand-subtitle">看清折算资金成本</text>
           </view>
         </view>
-        <button class="home-history-btn" bindtap="openHistory">历史</button>
+        <button class="home-history-btn" wx:if="{{!singlePageMode}}" bindtap="openHistory">历史</button>
       </view>
       <view class="home-hero-copy">
         <text class="home-eyebrow">一笔贷款，先做一次体检</text>
@@ -113,14 +114,14 @@
           <image src="/assets/quote-shield.png" mode="aspectFit" />
           <view class="quote-privacy-copy">
             <text>所有数据仅在本机计算</text>
-            <text>不上传，只有你点保存报告才会留在本机。</text>
+            <text>{{singlePageMode ? '不上传，数据只在本机计算。' : '不上传，只有你点保存报告才会留在本机。'}}</text>
           </view>
         </view>
       </view>
 
       <view wx:elif="{{quoteStep == 2}}" class="quote-step">
         <text class="quote-heading">填写贷款金额</text>
-        <text class="quote-lead">填写合同贷款本金：不是车价、首付，也不是扣费后到账金额；代扣或计入本金的服务费在下一步填写。</text>
+        <text class="quote-lead">填写合同贷款本金：不是{{quoteForm.purpose == 'home' ? '房价' : '车价'}}、首付，也不是扣费后到账金额；代扣或计入本金的服务费在下一步填写。</text>
         <view class="quote-inline-error" wx:if="{{quoteError && quoteErrorStep == quoteStep}}">
           <text>{{quoteError}}</text>
         </view>
@@ -215,7 +216,8 @@
             <button class="quote-segment-button {{quoteForm.claimedRateMode == 'annual' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="claimedRateMode" data-value="annual" bindtap="setFormValue" aria-selected="{{quoteForm.claimedRateMode == 'annual'}}">标注为年利率</button>
             <button class="quote-segment-button {{quoteForm.claimedRateMode == 'monthly' ? 'is-selected' : ''}}" data-form="quoteForm" data-field="claimedRateMode" data-value="monthly" bindtap="setFormValue" aria-selected="{{quoteForm.claimedRateMode == 'monthly'}}">标注为月利率</button>
           </view>
-          <text class="quote-form-hint">合同写“平息”或“月费率”时，不要当作月利率比较；请到“平息换算”按合同口径核对。</text>
+          <text class="quote-form-hint" wx:if="{{quoteForm.purpose == 'home'}}">合同写“平息”或“月费率”时，不要当作月利率比较；请以合同还款计划表为准。</text>
+          <text class="quote-form-hint" wx:else>合同写“平息”或“月费率”时，不要当作月利率比较；请到“平息换算”按合同口径核对。</text>
           <view class="quote-prepay-row">
             <text class="quote-prepay-label">提前还款规则是否已知？</text>
             <view class="quote-inline-choice">
@@ -245,7 +247,7 @@
           <view class="quote-result-grid">
             <view class="quote-metric">
               <text>{{quoteResult.costLabel}}</text>
-              <text>{{quoteResult.totalFinancingCost}}</text>
+              <text>{{quoteResult.costValue}}</text>
             </view>
             <view class="quote-metric">
               <text>单项最高已录入支出</text>
@@ -260,15 +262,15 @@
               <text>{{quoteResult.lastPayment}}</text>
             </view>
           </view>
-          <text class="quote-form-hint">这不是签约当天总现金；首付、押金和同日多笔费用请按实际相加。</text>
+          <text class="quote-form-hint">这不是签约当天总现金；首付、{{quoteResult.purpose == 'home' ? '定金' : '押金'}}和同日多笔费用请按实际相加。</text>
           <view class="quote-checklist">
             <text class="quote-checklist-title">签约前再核对</text>
-            <view wx:for="{{quoteResult.checklist}}" wx:key="index" class="quote-check-item">
+            <view wx:for="{{quoteResult.checklist}}" wx:key="*this" class="quote-check-item">
               <view class="quote-check-dot"></view>
               <text class="quote-check-text">{{item}}</text>
             </view>
           </view>
-          <view class="quote-report-actions">
+          <view class="quote-report-actions" wx:if="{{!singlePageMode}}">
             <view class="quote-report-secondary-row">
               <button class="outline-action report" bindtap="copyQuoteReport">复制结果</button>
               <button class="outline-action report" bindtap="exportQuoteReport">导出报告</button>
@@ -282,6 +284,7 @@
             <view class="quote-compare-item" wx:for="{{quoteComparisons}}" wx:key="id">
               <view class="quote-compare-copy">
                 <text class="quote-compare-purpose">{{item.purpose == 'home' ? '买房报价' : '买车报价'}}</text>
+                <text class="quote-compare-detail">{{item.overviewText}}</text>
                 <text class="quote-compare-detail">复利年化 {{item.annualEffectiveRate}} · 单利年化 {{item.annualSimpleRate}} · 总成本 {{item.totalFinancingCost}} 元</text>
                 <text class="quote-compare-detail">单项最高已录入支出 {{item.maxCashPressure}} 元 · 末期 {{item.lastPayment}} 元</text>
               </view>
@@ -342,6 +345,7 @@
             <text class="history-item-title">{{item.purpose == 'home' ? '买房报价体检' : '买车报价体检'}}</text>
             <text class="history-item-date">{{item.createdAt}}</text>
           </view>
+          <text class="history-item-summary" wx:if="{{item.overviewText}}">{{item.overviewText}}</text>
           <text class="history-item-summary">{{item.summaryText}}</text>
           <view class="history-item-metrics">
             <text class="history-metric-text">{{item.rateLabel}} {{item.annualEffectiveRate}}</text>
@@ -382,7 +386,7 @@
       <view class="tools-hero-actions">
         <button class="tools-hero-btn plain" bindtap="openHome">首页</button>
         <button class="tools-hero-btn" bindtap="startQuickCalc">报价体检</button>
-        <button class="tools-hero-btn plain" bindtap="openHistory">记录</button>
+        <button class="tools-hero-btn plain" wx:if="{{!singlePageMode}}" bindtap="openHistory">记录</button>
       </view>
     </view>
   </view>
@@ -466,7 +470,7 @@
     </view>
     <view class="result-actions" wx:if="{{paymentResult.valid}}">
       <text class="result-unit-note">金额单位：元</text>
-      <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
+      <button class="result-copy-btn" wx:if="{{!singlePageMode}}" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
       <view class="metric main"><text>{{paymentResult.primaryLabel}}</text><text>{{paymentResult.primaryPayment}}</text></view>
@@ -524,7 +528,7 @@
     </view>
     <view class="result-actions" wx:if="{{comboResult.valid}}">
       <text class="result-unit-note">金额单位：元</text>
-      <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
+      <button class="result-copy-btn" wx:if="{{!singlePageMode}}" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
       <view class="metric main"><text>{{comboResult.primaryLabel}}</text><text>{{comboResult.primaryPayment}}</text></view>
@@ -570,7 +574,7 @@
     </view>
     <view class="result-actions" wx:if="{{budgetResult.valid}}">
       <text class="result-unit-note">金额单位：元</text>
-      <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
+      <button class="result-copy-btn" wx:if="{{!singlePageMode}}" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
       <view class="metric main"><text>可贷本金</text><text>{{budgetResult.principal}}</text></view>
@@ -644,7 +648,7 @@
     </view>
     <view class="result-actions" wx:if="{{actualResult.valid}}">
       <text class="result-unit-note">金额单位：元</text>
-      <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
+      <button class="result-copy-btn" wx:if="{{!singlePageMode}}" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
       <view class="metric main"><text>按现金流折算月利率</text><text>{{actualResult.monthlyRate}}</text></view>
@@ -694,7 +698,7 @@
     </view>
     <view class="result-actions" wx:if="{{flatResult.valid}}">
       <text class="result-unit-note">金额单位：元</text>
-      <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
+      <button class="result-copy-btn" wx:if="{{!singlePageMode}}" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
       <view class="metric main"><text>平息月供</text><text>{{flatResult.monthlyPayment}}</text></view>
@@ -751,7 +755,7 @@
     </view>
     <view class="result-actions" wx:if="{{balloonResult.valid}}">
       <text class="result-unit-note">金额单位：元</text>
-      <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
+      <button class="result-copy-btn" wx:if="{{!singlePageMode}}" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
       <view class="metric main"><text>月供</text><text>{{balloonResult.monthlyPayment}}</text></view>
@@ -852,12 +856,12 @@
         <text class="result-summary-label">一句话结论</text>
         <text class="result-summary-text">{{carCostResult.summaryText}}</text>
       </view>
-      <view class="result-actions" wx:if="{{carCostResult.valid}}"><text class="result-unit-note">金额单位：元</text><button class="result-copy-btn" bindtap="copySummary">复制结果</button></view>
+      <view class="result-actions" wx:if="{{carCostResult.valid}}"><text class="result-unit-note">金额单位：元</text><button class="result-copy-btn" wx:if="{{!singlePageMode}}" bindtap="copySummary">复制结果</button></view>
       <view class="result-grid">
         <view class="metric main"><text>分期总支出</text><text>{{carCostResult.installmentTotal}}</text></view>
         <view class="metric"><text>全款总支出</text><text>{{carCostResult.cashTotal}}</text></view>
         <view class="metric"><text>相对全款差额</text><text>{{carCostResult.differenceFromCash}}</text></view>
-        <view class="metric"><text>分期车价差</text><text>{{carCostResult.pricePremium}}</text></view>
+        <view class="metric"><text>分期落地价差</text><text>{{carCostResult.pricePremium}}</text></view>
         <view class="metric"><text>融资成本</text><text>{{carCostResult.financingCost}}</text></view>
         <view class="metric"><text>分期首期现金</text><text>{{carCostResult.cashAtPurchase}}</text></view>
       </view>
@@ -944,7 +948,7 @@
     <text class="field-hint" wx:if="{{prepayResult.scopeText}}">{{prepayResult.scopeText}}</text>
     <view class="result-actions" wx:if="{{prepayResult.valid}}">
       <text class="result-unit-note">金额单位：元</text>
-      <button class="result-copy-btn" bindtap="copySummary">复制结果</button>
+      <button class="result-copy-btn" wx:if="{{!singlePageMode}}" bindtap="copySummary">复制结果</button>
     </view>
     <view class="result-grid">
       <view class="metric main"><text>{{prepayResult.netSavedLabel}}</text><text class="{{prepayResult.netSavedNegative ? 'negative' : ''}}">{{prepayResult.penaltyKnown ? prepayResult.netSaved : prepayResult.interestSaved}}</text></view>
@@ -1042,7 +1046,7 @@
           <text class="result-summary-text">{{prepayResult.summaryText}}</text>
         </view>
         <text class="field-hint" wx:if="{{prepayResult.scopeText}}">{{prepayResult.scopeText}}</text>
-        <view class="result-actions" wx:if="{{prepayResult.valid}}"><text class="result-unit-note">金额单位：元</text><button class="result-copy-btn" bindtap="copySummary">复制结果</button></view>
+        <view class="result-actions" wx:if="{{prepayResult.valid}}"><text class="result-unit-note">金额单位：元</text><button class="result-copy-btn" wx:if="{{!singlePageMode}}" bindtap="copySummary">复制结果</button></view>
         <view class="result-grid">
           <view class="metric main"><text>本次结算预计支付</text><text>{{prepayResult.settlementTotal}}</text></view>
           <view class="metric"><text>当前剩余本金</text><text>{{prepayResult.remainingBalance}}</text></view>
@@ -1106,7 +1110,7 @@
         <text class="result-summary-label">一句话结论</text>
         <text class="result-summary-text">{{lprResult.summaryText}}</text>
       </view>
-      <view class="result-actions" wx:if="{{lprResult.valid}}"><text class="result-unit-note">金额单位：元</text><button class="result-copy-btn" bindtap="copySummary">复制结果</button></view>
+      <view class="result-actions" wx:if="{{lprResult.valid}}"><text class="result-unit-note">金额单位：元</text><button class="result-copy-btn" wx:if="{{!singlePageMode}}" bindtap="copySummary">复制结果</button></view>
       <view class="result-grid">
         <view class="metric"><text>当前情景利率</text><text>{{lprResult.initialRate}}</text></view>
         <view class="metric"><text>重定价后利率</text><text>{{lprResult.scenarioRate}}</text></view>
@@ -1126,13 +1130,14 @@
           <text class="schedule-pill">{{scheduleStartYm ? '首期 ' + scheduleStartYm : '设首期年月'}}</text>
         </picker>
         <text class="schedule-count">共 {{scheduleTotalCount}} 期</text>
-        <button class="schedule-action share" open-type="share">分享</button>
-        <button class="schedule-action export" bindtap="exportSchedulePdf">导出PDF</button>
+        <button class="schedule-action share" wx:if="{{!singlePageMode}}" open-type="share">分享</button>
+        <button class="schedule-action export" wx:if="{{!singlePageMode}}" bindtap="exportSchedulePdf">导出PDF</button>
       </view>
     </view>
-    <text class="schedule-truncate-note">分享只转发小程序，不带你的测算数据；明细请导出 PDF 后转发。</text>
+    <text class="schedule-pill schedule-reset" wx:if="{{scheduleStartYm}}" bindtap="clearScheduleStart" aria-role="button">改回按期数显示</text>
+    <text class="schedule-truncate-note" wx:if="{{!singlePageMode}}">分享只转发小程序，不带你的测算数据；明细请导出 PDF 后转发。</text>
     <text class="schedule-truncate-note" wx:if="{{activeTool == 'prepay'}}">{{prepayForm.mode == 'exact' ? '期序从提前还款后的下一期算起；首期年月请选提前还款后的下一个还款月' : '期序按原合同计；首期年月请选原贷款第 1 期'}}</text>
-    <text class="schedule-truncate-note" wx:if="{{scheduleTruncated}}">页面仅展示前 12 期，完整明细请导出 PDF</text>
+    <text class="schedule-truncate-note" wx:if="{{scheduleTruncated}}">{{singlePageMode ? '页面仅展示前 12 期' : '页面仅展示前 12 期，完整明细请导出 PDF'}}</text>
     <scroll-view class="table-scroll" scroll-x>
       <view class="table-inner">
         <view class="table-head">

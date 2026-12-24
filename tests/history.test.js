@@ -217,7 +217,23 @@ function textEntry(summary, title) {
   '证件 110105 19491231 002X',
   '证件 11010519491231002x',
   '住址 西安市雁塔区',
-  '联系电话 029-8888 8888 手机13800138000'
+  '联系电话 029-8888 8888 手机13800138000',
+  '姓名：张三',
+  '手机号 请回电',
+  '地址:西安市雁塔区',
+  '邮箱 见名片',
+  '身份证：见附件',
+  '联系电话：见合同',
+  '联系 zhangsan@example.com',
+  '证件 110105200101010020',
+  '证件 11010520010101002X',
+  '证件 110105 20010101 0020',
+  '客户13800138000。请回电',
+  '客户 13800138000.',
+  '客户13800138000，报价 6750.00 元',
+  '客户 13800138000 6750.00 元',
+  '客户 138 0013 8000 6750.00 元',
+  '客户 138-0013-8000 报价 13800138000.00 元'
 ].forEach((text) => {
   assert.strictEqual(textEntry(text).summary, '', text)
   assert.strictEqual(textEntry('', text).title, '报价体检', text)
@@ -227,13 +243,147 @@ function textEntry(summary, title) {
   '费用尚未核对；已录入成本合计 1000000000000.00 元，仅代表当前下限，暂不适合横向比较',
   '月供 6750 元，总利息 43000 元，36 期，复利年化 13.14%',
   '月利率 0.123456789012345%，单利年化 7473.221822231115%',
-  '本金 999999999999.99 元，期数 600 期'
+  '本金 999999999999.99 元，期数 600 期',
+  '按已录入现金流，已录入成本合计 13800138000.00 元',
+  '费用尚未核对；已录入成本合计 113800238000.00 元，仅代表当前下限，暂不适合横向比较',
+  '本金 19912345678.90 元，36 期，每期还款 15012345678.12 元'
 ].forEach((text) => {
   assert.strictEqual(textEntry(text).summary, text, text)
 })
+;[
+  ['1234567890.12', '1234567890.12'],
+  ['150000000.55', '150000000.55'],
+  ['99999999.99', '99999999.99'],
+  ['35537573.09', '35537573.09'],
+  ['77718144.60', '77718144.6'],
+  ['999999999999.99', '999999999999.99'],
+  ['999999999999', '999999999999'],
+  ['1000000000000', '1000000000000'],
+  ['200000.50', '200000.5'],
+  ['0.123456789', '0.12345679'],
+  ['0.00000001', '0.00000001'],
+  ['-0', '0']
+].forEach((pair) => {
+  const saved = history.sanitizeEntry({
+    id: 'number-check',
+    createdAt: '2026-08-07T00:00:00.000Z',
+    loanType: 'home',
+    tool: 'quote',
+    form: { principal: pair[0], monthlyPayment: pair[0] }
+  })
+  assert.strictEqual(saved.form.principal, pair[1], pair[0])
+  assert.strictEqual(saved.form.monthlyPayment, pair[1], pair[0])
+})
 // 程序生成的 id 不受新规则影响，旧记录照常可读。
 const generatedIdStorage = createMemoryStorage()
-history.save(Object.assign(entry('q1380013-80001', '2026-08-07T00:00:00.000Z'), { tool: 'quote' }), generatedIdStorage)
+generatedIdStorage.data[key] = JSON.stringify({
+  schemaVersion: history.SCHEMA_VERSION,
+  items: [{
+    schemaVersion: history.SCHEMA_VERSION,
+    id: 'q1380013-80001',
+    createdAt: Date.parse('2026-08-07T00:00:00.000Z'),
+    loanType: 'car',
+    tool: 'quote',
+    title: '买车报价体检',
+    summary: '',
+    form: { principal: '200000', months: '36' },
+    amounts: { totalFinancingCost: 43000 }
+  }]
+})
 assert.strictEqual(history.inspect(generatedIdStorage).error, '')
+assert.strictEqual(history.load(generatedIdStorage).length, 1)
+assert.strictEqual(history.load(generatedIdStorage)[0].id, 'q1380013-80001')
+const generatedIdSave = history.saveResult(Object.assign(entry('q-next', '2026-08-07T00:05:00.000Z'), { tool: 'quote' }), generatedIdStorage)
+assert.strictEqual(generatedIdSave.ok, true)
+assert.deepStrictEqual(generatedIdSave.items.map((item) => item.id), ['q-next', 'q1380013-80001'])
+
+;[
+  '电话13800138000.36期方案',
+  '证件 110105 20010101 0020.50 元',
+  '客户 138 0013 8000.00 元',
+  '客户 138 0013 8000.5',
+  '客户138-0013-8000.2026年',
+  '+8613800138000.5',
+  '证件 110105 20010101 0020.5'
+].forEach((text) => {
+  assert.strictEqual(textEntry(text).summary, '', text)
+  assert.strictEqual(textEntry('', text).title, '报价体检', text)
+})
+;[
+  '成本合计 13800138000.00 元',
+  '138001380000.00 元',
+  '13800138000.00 倍',
+  '每期还款 13912345678.90元'
+].forEach((text) => {
+  assert.strictEqual(textEntry(text).summary, text, text)
+  assert.strictEqual(textEntry('', text).title, text, text)
+})
+;[
+  '姓名=张三',
+  '住址＝西安市雁塔区',
+  '邮箱=见名片',
+  '手机１３８００１３８０００',
+  '电话 １３８ ００１３ ８０００',
+  '手机138００１３8000',
+  '客户１３８００１３８０００.5',
+  '证件 １１０１０５２００１０１０１００２０',
+  '证件 １１０１０５４９１２３１００２',
+  '联系 zhangsan＠example.com'
+].forEach((text) => {
+  assert.strictEqual(textEntry(text).summary, '', text)
+  assert.strictEqual(textEntry('', text).title, '报价体检', text)
+})
+;[
+  '成本合计 １３８００１３８０００.００ 元',
+  '期数=36，月供＝6750.00 元',
+  '本金＝１３８００１３８０００.００元，３６ 期'
+].forEach((text) => {
+  assert.strictEqual(textEntry(text).summary, text, text)
+  assert.strictEqual(textEntry('', text).title, text, text)
+})
+assert.strictEqual(textEntry('证件 11010520010101002x').summary, '')
+assert.strictEqual(textEntry('', '证件 11010520010101002x').title, '报价体检')
+assert.strictEqual(
+  textEntry('按已录入现金流，已录入成本合计 138001380000.00 元').summary,
+  '按已录入现金流，已录入成本合计 138001380000.00 元'
+)
+assert.strictEqual(history.sanitizeEntry({
+  id: 'number-check',
+  createdAt: '2026-08-07T00:00:00.000Z',
+  loanType: 'home',
+  tool: 'quote',
+  form: { principal: '258032536.25212458' }
+}).form.principal, '258032536.25212458')
+
+const branchStorage = createMemoryStorage()
+history.save(entry('kept', '2026-08-07T00:00:00.000Z'), branchStorage)
+const branchRaw = branchStorage.data[key]
+const invalidEntrySave = history.saveResult({ loanType: 'x' }, branchStorage)
+assert.strictEqual(invalidEntrySave.ok, false)
+assert.strictEqual(invalidEntrySave.error, 'invalidEntry')
+assert.deepStrictEqual(invalidEntrySave.items.map((item) => item.id), ['kept'])
+assert.strictEqual(branchStorage.data[key], branchRaw)
+const invalidIdRemove = history.removeResult('有 空格', branchStorage)
+assert.strictEqual(invalidIdRemove.ok, false)
+assert.strictEqual(invalidIdRemove.error, 'invalidId')
+assert.strictEqual(branchStorage.data[key], branchRaw)
+const missingRemove = history.removeResult('nope', branchStorage)
+assert.strictEqual(missingRemove.ok, false)
+assert.strictEqual(missingRemove.error, 'notFound')
+assert.deepStrictEqual(missingRemove.items.map((item) => item.id), ['kept'])
+assert.strictEqual(branchStorage.data[key], branchRaw)
+branchStorage.removeStorageSync = function () {}
+const ignoredClear = history.clearResult(branchStorage)
+assert.strictEqual(ignoredClear.ok, false)
+assert.strictEqual(ignoredClear.error, 'writeFailed')
+assert.deepStrictEqual(ignoredClear.items.map((item) => item.id), ['kept'])
+assert.strictEqual(branchStorage.data[key], branchRaw)
+delete branchStorage.removeStorageSync
+branchStorage.setStorageSync = function () { throw new Error('storage full') }
+const unwritableClear = history.clearResult(branchStorage)
+assert.strictEqual(unwritableClear.ok, false)
+assert.strictEqual(unwritableClear.error, 'writeFailed')
+assert.deepStrictEqual(unwritableClear.items.map((item) => item.id), ['kept'])
+assert.strictEqual(branchStorage.data[key], branchRaw)
 
 console.log('history checks passed')

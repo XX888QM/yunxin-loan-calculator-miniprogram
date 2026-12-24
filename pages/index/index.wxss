@@ -519,6 +519,10 @@
   color: #475569;
 }
 
+.schedule-reset {
+  margin-bottom: 14rpx;
+}
+
 .schedule-action.share {
   width: 76rpx;
   background: #e8efff;
@@ -614,6 +618,7 @@
 .segmented text:active,
 .sample-btn:active,
 .result-copy-btn:active,
+.schedule-reset:active,
 .schedule-action:active {
   transform: scale(0.98);
   opacity: 0.96;
@@ -625,6 +630,15 @@
   padding: 0;
   background: #f7f9fe;
   color: #071d4b;
+}
+
+.single-page-tip {
+  display: block;
+  padding: 16rpx 32rpx;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 24rpx;
+  line-height: 1.5;
 }
 
 .home-history-btn,
@@ -1737,12 +1751,13 @@
   font-weight: 600;
   line-height: 1.5;
   overflow-wrap: anywhere;
-  word-break: break-all;
+  word-break: normal;
 }
 
 .quote-compare-remove {
   flex: 0 0 auto;
   min-height: 88rpx;
+  line-height: 88rpx;
   padding: 0 16rpx !important;
   border-radius: 14rpx;
   background: #ffffff !important;
