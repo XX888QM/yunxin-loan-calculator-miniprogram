@@ -151,8 +151,10 @@ const log = (ok, name, info = '') => {
 }
 
 async function connectPhone() {
-  await send('Tool.enableRemoteDebug', { auto: true }, 60000)
-  if (await waitEvent('Tool.onRemoteDebugConnected', 20000)) return
+  const idle = Date.now() + 60000
+  while (!(await fn('function () { return getCurrentPages().length }', [], 6000).catch(() => 0)) && Date.now() < idle) await sleep(1000)
+  const asked = await send('Tool.enableRemoteDebug', { auto: true }, 60000).then(() => true, () => false)
+  if (asked && await waitEvent('Tool.onRemoteDebugConnected', 20000)) return
   const platform = await fn('function () { return wx.getDeviceInfo().platform }').catch(() => '')
   if (platform && platform !== 'devtools') return
   const { qrCode } = await send('Tool.enableRemoteDebug', { auto: false }, 60000)
