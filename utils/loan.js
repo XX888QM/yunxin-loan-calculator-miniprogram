@@ -125,6 +125,10 @@ function scheduleRow(month, paymentCents, principalCents, interestCents, balance
   }
 }
 
+function annuityDiscount(rate, months) {
+  return -Math.expm1(-months * Math.log1p(rate))
+}
+
 function calcEqualInstallment(principal, annualRatePercent, months) {
   var principalCents = toCents(principal)
   principal = moneyFromCents(principalCents)
@@ -132,7 +136,7 @@ function calcEqualInstallment(principal, annualRatePercent, months) {
   var r = monthlyRateFromAnnual(annualRatePercent)
   var theoreticalPayment = isZeroRate(r)
     ? fromCents(principalCents / months)
-    : principal * r / (1 - Math.pow(1 + r, -months))
+    : principal * r / annuityDiscount(r, months)
   var paymentCents = toCents(theoreticalPayment)
   var balanceCents = principalCents
   var schedule = []
@@ -456,7 +460,7 @@ function calcAffordableLoan(monthlyBudget, annualRatePercent, months, method) {
   } else {
     principal = isZeroRate(r)
       ? monthlyBudget * months
-      : monthlyBudget * (1 - Math.pow(1 + r, -months)) / r
+      : monthlyBudget * annuityDiscount(r, months) / r
   }
 
   // 0 利率有精确解，直接按整数分相乘；正利率闭式解加微小容差后向下取整到分（防浮点乘积偏小丢 1 分），
@@ -517,7 +521,7 @@ function calcBalloonLoan(principal, annualRatePercent, months, balloonAmount) {
   var r = monthlyRateFromAnnual(annualRatePercent)
   var theoreticalPayment = isZeroRate(r)
     ? fromCents((principalCents - balloonCents) / months)
-    : (principal - balloon / Math.pow(1 + r, months)) * r / (1 - Math.pow(1 + r, -months))
+    : fromCents(principalCents - balloonCents) * r / annuityDiscount(r, months) + balloon * r
   var paymentCents = toCents(theoreticalPayment)
   var balanceCents = principalCents
   var schedule = []
@@ -542,8 +546,19 @@ function calcBalloonLoan(principal, annualRatePercent, months, balloonAmount) {
 
   var result = baseResult(principal, annualRatePercent, months, 'balloon', schedule)
   result.balloonAmount = balloon
-  result.monthlyPayment = theoreticalPayment
+  result.monthlyPayment = months === 1 ? fromCents(toCents(result.lastPayment) - balloonCents) : theoreticalPayment
   return result
+}
+
+function reliableBalloonSchedule(result) {
+  var rows = result.schedule || []
+  if (!rows.length || !Number.isFinite(result.monthlyPayment)) return false
+  var last = rows[rows.length - 1]
+  if (!(last.principal > 0) || !Number.isSafeInteger(sumScheduleCents(rows, 'payment'))) return false
+  var regularCents = toCents(rows.length === 1 ? result.monthlyPayment : rows[0].payment)
+  var difference = toCents(last.payment) - regularCents - toCents(result.balloonAmount)
+  var limit = rows[0].principal > 0 ? Math.max(rows.length * 3, toCents(result.principal) / 10000) : rows.length + 1
+  return Math.abs(difference) <= limit
 }
 
 function calcFixedPaymentSchedule(balance, monthlyRate, payment, maxMonths, options) {
@@ -751,7 +766,8 @@ function calcPrepayment(principal, annualRatePercent, months, paidMonths, prepay
   }
 
   var newRemainingInterestCents = sumScheduleCents(newSchedule, 'interest')
-  var interestSavedCents = Math.max(0, oldRemainingInterestCents - newRemainingInterestCents)
+  var interestSavedCents = oldRemainingInterestCents - newRemainingInterestCents
+  if (!strict) interestSavedCents = Math.max(0, interestSavedCents)
   var oldMonthlyPayment = oldSchedule[0] ? oldSchedule[0].payment : 0
 
   return {
@@ -1015,7 +1031,7 @@ function calcCarLandedCost(options) {
   if (purposeFundingCents > 0 && totalRepaymentCents + totalPeriodicFeeCents < purposeFundingCents) {
     return invalidCalculation('invalidTotalRepayment')
   }
-  if (upfrontFeePayment === 'deducted' && purposeFundingCents > 0 &&
+  if (upfrontFeePayment === 'deducted' && upfrontFeeCents > 0 && purposeFundingCents > 0 &&
     totalRepaymentCents < purposeFundingCents + upfrontFeeCents) {
     return invalidCalculation('deductedFeeNotInContract')
   }
@@ -1168,7 +1184,7 @@ function calcRatePathSchedule(options) {
         var remainingMonths = months - month + 1
         var theoreticalPayment = isZeroRate(monthlyRate)
           ? fromCents(balanceCents / remainingMonths)
-          : moneyFromCents(balanceCents) * monthlyRate / (1 - Math.pow(1 + monthlyRate, -remainingMonths))
+          : moneyFromCents(balanceCents) * monthlyRate / annuityDiscount(monthlyRate, remainingMonths)
         paymentCents = toCents(theoreticalPayment)
       }
 
@@ -1240,6 +1256,15 @@ function thirty360Days(start, end) {
   return (end.year - start.year) * 360 + (end.month - start.month) * 30 + endDay - startDay
 }
 
+function dailyInterestCents(balanceCents, annualRate, days, denominator) {
+  return interestCentsOf(balanceCents * annualRate * days / (100 * denominator))
+}
+
+function dailyInterest(principal, annualRate, days, denominator) {
+  if (denominator !== 360 && denominator !== 365) return NaN
+  return fromCents(dailyInterestCents(toCents(principal), nonNegative(annualRate), nonNegative(days), denominator))
+}
+
 function accrualInfo(balanceCents, annualRate, options) {
   var settlementInterest = explicitNumber(options.settlementInterest, NaN)
   if (Number.isFinite(settlementInterest)) {
@@ -1277,7 +1302,7 @@ function accrualInfo(balanceCents, annualRate, options) {
     dayCount: dayCount,
     dayCountConvention: dayCount === '30_360' ? '30_360_US' : dayCount,
     days: days,
-    interestCents: interestCentsOf(balanceCents * annualRate * days / (100 * denominator))
+    interestCents: dailyInterestCents(balanceCents, annualRate, days, denominator)
   }
 }
 
@@ -1462,7 +1487,7 @@ function calcExactPrepayment(options) {
     newFirst.interest = moneyFromCents(newFirstInterestCents)
   }
   var newRemainingInterestCents = sumScheduleCents(newSchedule, 'interest')
-  var interestSavedCents = Math.max(0, oldRemainingInterestCents - newRemainingInterestCents)
+  var interestSavedCents = oldRemainingInterestCents - newRemainingInterestCents
   var settlementTotalCents = prepayCents + accrued.interestCents + penalty.cents
 
   return {
@@ -1516,11 +1541,13 @@ module.exports = {
   calcCompositeLoan: calcCompositeLoan,
   calcAffordableLoan: calcAffordableLoan,
   calcBalloonLoan: calcBalloonLoan,
+  isReliableBalloonSchedule: reliableBalloonSchedule,
   calcPrepayment: calcPrepayment,
   calcComprehensiveFinancing: calcComprehensiveFinancing,
   calcCarLandedCost: calcCarLandedCost,
   calcRatePathSchedule: calcRatePathSchedule,
   calcExactPrepayment: calcExactPrepayment,
+  dailyInterest: dailyInterest,
   inferMonthlyRateFromPayment: inferMonthlyRateFromPayment,
   solveMonthlyRateFromCashflows: solveMonthlyRateFromCashflows
 }

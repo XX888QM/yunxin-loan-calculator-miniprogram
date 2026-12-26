@@ -13,18 +13,29 @@ const { execFileSync, execFile } = require('child_process')
 const ROOT = path.join(__dirname, '..')
 const CLI = '/Applications/wechatwebdevtools.app/Contents/MacOS/cli'
 const PORT = 9420
-const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'loan-device-'))
+let OUT
 
 // ---------- 场景（真机与 Node 共用） ----------
 const ev = (d, value) => ({ currentTarget: { dataset: d }, detail: { value } })
 const SCENARIOS = []
 const TOOLS = { car: ['payment', 'actual', 'flat', 'balloon', 'carCost'], home: ['payment', 'combo', 'budget', 'prepay', 'lpr'] }
-Object.keys(TOOLS).forEach((loanType) => TOOLS[loanType].forEach((tool) => SCENARIOS.push({
-  name: `${loanType}/${tool} 一键示例`,
-  steps: [['setLoanType', ev({ value: loanType })], ['switchTool', ev({ tool })], ['fillSample']],
-  capture: [`${tool}Result`, 'activeScheduleDisplay'],
-  fullSchedule: true
-})))
+Object.keys(TOOLS).forEach((loanType) => TOOLS[loanType].forEach((tool) => {
+  const modes = tool === 'prepay' ? ['quick', 'statement', 'daily'] : ['']
+  modes.forEach((mode) => {
+    const setData = { scheduleStartYm: '' }
+    if (mode) {
+      setData['prepayForm.mode'] = mode === 'quick' ? 'quick' : 'exact'
+      setData['prepayForm.settlementMode'] = mode === 'daily' ? 'daily' : 'statement'
+    }
+    SCENARIOS.push({
+      name: `${loanType}/${tool} 一键示例` + (mode ? ' ' + mode : ''),
+      setData,
+      steps: [['setLoanType', ev({ value: loanType })], ['switchTool', ev({ tool })], ['fillSample']],
+      capture: [`${tool}Result`, 'activeScheduleDisplay'],
+      fullSchedule: true
+    })
+  })
+}))
 SCENARIOS.push({
   name: 'home/payment 年化↔月利率来回切换',
   steps: [['setLoanType', ev({ value: 'home' })], ['switchTool', ev({ tool: 'payment' })], ['fillSample'],
@@ -122,25 +133,61 @@ const unmock = (method) => send('App.mockWxMethod', { method }, 5000).then(
   () => { mocked.delete(method) },
   (e) => log(false, '还原手机接口 ' + method, e.message)
 )
-const LIST_PDF = 'function () { return wx.getFileSystemManager().readdirSync(wx.env.USER_DATA_PATH).filter(function (f) { return /^loan-(quote|schedule)-\\d+\\.pdf$/.test(f) }) }'
-let pdfBaseline = null
-const createdPdfs = async (ms) => (await fn(LIST_PDF, [], ms)).filter((f) => pdfBaseline.indexOf(f) < 0)
-const waitExport = async (count) => {
+const testPdfs = []
+function testPdfName(files, prefix) {
+  const found = files.filter((name) => name.startsWith(prefix) && /^\d+\.pdf$/.test(name.slice(prefix.length)))
+  if (found.length > 1) throw new Error('测试 PDF 重名，已保留文件')
+  return found[0] || ''
+}
+function startExport(pg, kind, prefix) {
+  const write = pg.writeAndOpenPdf
+  pg.writeAndOpenPdf = function (name, bytes) {
+    if (name !== 'loan-' + kind + '-') throw new Error('导出 PDF 类型不符')
+    return write.call(pg, prefix, bytes)
+  }
+  try {
+    if (pg.writeAndOpenPdf === write) throw new Error('无法隔离测试 PDF')
+    if (kind === 'schedule') pg.exportSchedulePdf()
+    else pg.exportQuoteReport()
+  } finally {
+    pg.writeAndOpenPdf = write
+  }
+}
+const findPdf = (prefix) => fn(`function (prefix) { return (${testPdfName})(wx.getFileSystemManager().readdirSync(wx.env.USER_DATA_PATH), prefix) }`, [prefix], 5000)
+async function checkExport(kind) {
+  const prefix = 'loan-' + kind + '-' + require('crypto').randomBytes(8).readBigUInt64BE().toString().padStart(20, '0')
+  assert.strictEqual(await findPdf(prefix), '', '测试 PDF 文件名已占用')
+  const item = { prefix }
+  testPdfs.push(item)
+  await fn(`function (kind, prefix) { ${CUR} (${startExport})(pg, kind, prefix) }`, [kind, prefix])
   const end = Date.now() + 10000
-  for (;;) {
-    const busy = await fn(`function () { ${CUR} return !!pg.exportingPdf }`)
-    const files = await createdPdfs()
-    if ((!busy && files.length >= count) || Date.now() > end) return files
+  while (await fn(`function () { ${CUR} return !!pg.exportingPdf }`)) {
+    if (Date.now() > end) throw new Error('导出 PDF 超时')
     await sleep(300)
   }
+  const file = await findPdf(prefix)
+  item.file = file
+  const label = kind === 'quote' ? '报价报告' : '还款明细'
+  assert.ok(file, label + ' PDF 未生成')
+  const info = await fn('function (n) { var fs = wx.getFileSystemManager(); var b = new Uint8Array(fs.readFileSync(wx.env.USER_DATA_PATH + "/" + n)); return { size: b.length, head: String.fromCharCode.apply(null, b.slice(0, 8)), tail: String.fromCharCode.apply(null, b.slice(b.length - 8)) } }', [file])
+  log(info.head.startsWith('%PDF') && info.tail.includes('%%EOF'), `导出 PDF ${label}`, `${(info.size / 1024).toFixed(1)}KB`)
 }
 async function cleanupPhone() {
   const connected = ws && ws.readyState === 1
   if (connected) for (const method of Array.from(mocked)) await unmock(method)
   if (mocked.size) console.log(`手机上的 ${Array.from(mocked).join('、')} 还没还原，请在手机上重新进入小程序`)
-  if (!connected || !pdfBaseline) return
-  for (const f of await createdPdfs(5000).catch(() => [])) {
-    await fn('function (n) { wx.getFileSystemManager().unlinkSync(wx.env.USER_DATA_PATH + "/" + n) }', [f], 5000).catch(() => {})
+  if (!connected) {
+    if (testPdfs.length) log(false, '手机连接已断开，无法清理测试 PDF')
+    return
+  }
+  for (const item of testPdfs) {
+    try {
+      const file = await findPdf(item.prefix)
+      if (file && item.file && file !== item.file) throw new Error('测试 PDF 文件名已变化，已保留文件')
+      if (file) await fn('function (n) { wx.getFileSystemManager().unlinkSync(wx.env.USER_DATA_PATH + "/" + n) }', [file], 5000)
+    } catch (e) {
+      log(false, '清理测试 PDF 失败', e.message)
+    }
   }
 }
 
@@ -167,6 +214,7 @@ async function connectPhone() {
 
 async function main() {
   if (typeof WebSocket !== 'function') throw new Error('当前 Node 没有内置 WebSocket，请用 Node 22 以上运行')
+  OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'loan-device-'))
   const cliLog = path.join(OUT, 'cli.log')
   const cliOut = fs.openSync(cliLog, 'w')
   try {
@@ -233,23 +281,15 @@ async function main() {
   const timeline = await call('onShareTimeline')
   log(!!(timeline && timeline.title), '朋友圈分享', `「${timeline && timeline.title}」`)
 
-  pdfBaseline = await fn(LIST_PDF)
   await mock('openDocument', { errMsg: 'openDocument:ok' })
   await call('setLoanType', ev({ value: 'home' }))
   await call('switchTool', ev({ tool: 'payment' }))
   await call('fillSample')
   await unmock('showModal')
-  await call('exportSchedulePdf')
-  await waitExport(1)
+  await checkExport('schedule')
   await setPageData(SCENARIOS.find((x) => x.name === '报价体检 房贷等额本金').setData)
   await setPageData({ quoteResult: await call('buildQuoteResult') })
-  await call('exportQuoteReport')
-  const created = await waitExport(2)
-  for (const f of created) {
-    const info = await fn('function (n) { var fs = wx.getFileSystemManager(); var b = new Uint8Array(fs.readFileSync(wx.env.USER_DATA_PATH + "/" + n)); return { size: b.length, head: String.fromCharCode.apply(null, b.slice(0, 8)), tail: String.fromCharCode.apply(null, b.slice(b.length - 8)) } }', [f])
-    log(info.head.startsWith('%PDF') && info.tail.includes('%%EOF'), `导出 PDF ${f.startsWith('loan-quote') ? '报价报告' : '还款明细'}`, `${(info.size / 1024).toFixed(1)}KB，结构完整`)
-  }
-  if (created.length < 2) log(false, '导出 PDF', `只生成了 ${created.length} 个文件`)
+  await checkExport('quote')
 
   const copyText = (await data('paymentResult')).copyText
   const clip = await fn('function (t) { return new Promise(function (r) { wx.setClipboardData({ data: t, success: function () { r("ok") }, fail: function (e) { r(e.errMsg) } }) }) }', [copyText])
@@ -269,6 +309,22 @@ async function main() {
   await sleep(1500)
   const bad = events.filter((e) => e.method === 'App.exceptionThrown' || (e.method === 'App.logAdded' && /error|warn/.test(e.params.type)))
   log(bad.length === 0, '运行时报错/警告', bad.length ? JSON.stringify(bad.slice(0, 5)).slice(0, 600) : '无')
+}
+
+if (process.argv.includes('--check-pdf')) {
+  const files = ['loan-quote-100.pdf']
+  const prefix = 'loan-schedule-12345678901234567890'
+  const write = (name) => files.push(name + '101.pdf')
+  const pg = { writeAndOpenPdf: write, exportSchedulePdf() { this.writeAndOpenPdf('loan-schedule-') } }
+  startExport(pg, 'schedule', prefix)
+  pg.exportSchedulePdf()
+  assert.strictEqual(testPdfName(files, prefix), prefix + '101.pdf')
+  assert.strictEqual(testPdfName(files, 'loan-quote-12345678901234567890'), '')
+  assert.throws(() => testPdfName(files.concat(prefix + '102.pdf'), prefix), /重名/)
+  pg.exportQuoteReport = pg.exportSchedulePdf
+  assert.throws(() => startExport(pg, 'quote', prefix), /类型不符/)
+  assert.strictEqual(pg.writeAndOpenPdf, write)
+  process.exit(0)
 }
 
 main()

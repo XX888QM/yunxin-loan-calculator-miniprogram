@@ -105,7 +105,7 @@ var RESULT_AMOUNT_FIELDS = {
   lastPayment: { min: 0 },
   totalInterest: { min: 0 },
   totalPayment: { min: 0 },
-  totalFinancingCost: { min: 0 },
+  totalFinancingCost: { min: 0, max: Number.MAX_SAFE_INTEGER / 100 },
   remainingBalance: { min: 0 },
   afterPrepayBalance: { min: 0 },
   interestSaved: { min: 0 },
@@ -139,9 +139,11 @@ function isFiniteNumber(value) {
 }
 
 function toFiniteNumber(value) {
-  if (value === null || value === undefined) return null
-  var text = String(value).replace(/,/g, '').trim()
-  if (text === '') return null
+  if (isFiniteNumber(value)) return value
+  if (typeof value !== 'string') return null
+  var text = value.trim()
+  if (/^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(text)) text = text.replace(/,/g, '')
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text)) return null
   var number = Number(text)
   return isFiniteNumber(number) ? number : null
 }
@@ -155,6 +157,15 @@ function numberText(value, min, max, digits) {
   var rounded = Math.round((number + 1e-12) * scale) / scale
   var text = rounded.toFixed(digits).replace(/\.?0+$/, '')
   return text === '-0' ? '0' : text
+}
+
+function claimedRateText(value) {
+  if (typeof value === 'string' && value.indexOf(',') >= 0) return ''
+  var number = toFiniteNumber(value)
+  if (number === null || number < 0 || number > 10000) return ''
+  var parts = String(number).split('e-')
+  if (parts.length === 1) return parts[0]
+  return '0.' + '0'.repeat(Number(parts[1]) - 1) + parts[0].replace('.', '')
 }
 
 function hasSensitivePattern(text) {
@@ -188,7 +199,7 @@ function safeText(value, maxLength) {
 }
 
 function safeId(value) {
-  var id = value === null || value === undefined ? '' : String(value)
+  var id = typeof value === 'string' || isFiniteNumber(value) ? String(value) : ''
   // id 由程序生成，连字符是分段符，不做去分隔符拼接，避免旧记录 id 被误判后整份历史变成不兼容。
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || hasSensitivePattern(id)) return ''
   if (id === '__proto__' || id === 'constructor' || id === 'prototype') return ''
@@ -231,7 +242,7 @@ function sanitizeForm(input) {
 
   for (key in RATE_FIELDS) {
     if (hasOwn(RATE_FIELDS, key) && hasOwn(input, key)) {
-      var rate = numberText(input[key], 0, 10000, 8)
+      var rate = key === 'claimedRate' ? claimedRateText(input[key]) : numberText(input[key], 0, 10000, 8)
       if (rate !== '') form[key] = rate
     }
   }
@@ -256,7 +267,7 @@ function sanitizeForm(input) {
 
   for (key in ENUM_FIELDS) {
     if (hasOwn(ENUM_FIELDS, key) && hasOwn(input, key)) {
-      var value = String(input[key])
+      var value = input[key]
       if (includes(ENUM_FIELDS[key], value)) form[key] = value
     }
   }
@@ -271,16 +282,28 @@ function sanitizeAmounts(input) {
   for (var key in RESULT_AMOUNT_FIELDS) {
     if (!hasOwn(RESULT_AMOUNT_FIELDS, key) || !hasOwn(input, key)) continue
     var rule = RESULT_AMOUNT_FIELDS[key]
-    var text = numberText(input[key], rule.min, 1000000000000, 2)
+    var text = numberText(input[key], rule.min, rule.max || 1000000000000, 2)
     if (text !== '') amounts[key] = Number(text)
   }
 
   return amounts
 }
 
+function supportedVersion(value) {
+  return value === SCHEMA_VERSION || value === String(SCHEMA_VERSION)
+}
+
+function storedFieldsValid(source, fields) {
+  return source === undefined || (isPlainObject(source) && Object.keys(source).every(function (key) {
+    return source[key] === '' || hasOwn(fields, key)
+  }))
+}
+
 function sanitizeEntry(input, forSave) {
   if (!isPlainObject(input)) return null
-  if (!forSave && Number(input.schemaVersion) !== SCHEMA_VERSION) return null
+  if (!forSave && !supportedVersion(input.schemaVersion)) return null
+  if (input.title !== undefined && typeof input.title !== 'string') return null
+  if (input.summary !== undefined && typeof input.summary !== 'string') return null
 
   var loanType = input.loanType === 'car' || input.loanType === 'home' ? input.loanType : ''
   var tool = typeof input.tool === 'string' && hasOwn(TOOL_LABELS, input.tool) ? input.tool : ''
@@ -295,8 +318,15 @@ function sanitizeEntry(input, forSave) {
 
   var title = safeText(input.title, 60) || TOOL_LABELS[tool]
   var summary = safeText(input.summary, 240)
-  var form = sanitizeForm(input.form || input.fields)
+  var source = hasOwn(input, 'form') ? input.form : input.fields
+  var form = sanitizeForm(source)
   var amounts = sanitizeAmounts(input.amounts)
+  if (tool === 'quote' && source && hasOwn(source, 'structure') && !form.structure) return null
+  if (!forSave && tool === 'quote') {
+    if (!storedFieldsValid(source, form) || !storedFieldsValid(input.amounts, amounts)) return null
+    if (form.monthlyPayment && (!form.structure || !form.feeStatus)) return null
+    if (form.claimedRate && !form.claimedRateMode) return null
+  }
 
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -329,7 +359,7 @@ function readStoredItems(storage, key) {
       return { items: [], error: 'invalidData' }
     }
   }
-  if (!isPlainObject(value) || Number(value.schemaVersion) !== SCHEMA_VERSION || !Array.isArray(value.items)) {
+  if (!isPlainObject(value) || !supportedVersion(value.schemaVersion) || !Array.isArray(value.items)) {
     return { items: [], error: 'incompatibleData' }
   }
   return { items: value.items, error: '' }
@@ -349,13 +379,6 @@ function sanitizeStoredItems(items) {
   return result
 }
 
-function hasIncompatibleItem(items) {
-  for (var i = 0; i < items.length; i += 1) {
-    if (!sanitizeEntry(items[i], false)) return true
-  }
-  return false
-}
-
 function load(storage, key) {
   return inspect(storage, key).items
 }
@@ -365,7 +388,7 @@ function inspect(storage, key) {
   var stored = readStoredItems(api, normalizeStorageKey(key))
   if (stored.error) return { ok: false, items: [], error: stored.error }
   var items = sanitizeStoredItems(stored.items)
-  if (hasIncompatibleItem(stored.items)) return { ok: false, items: items, error: 'incompatibleItem' }
+  if (items.length !== stored.items.length) return { ok: false, items: items, error: 'incompatibleItem' }
   return { ok: true, items: items, error: '' }
 }
 
@@ -382,16 +405,19 @@ function write(storage, key, items) {
   }
 }
 
-function saveResult(entry, storage, key) {
+function saveResult(entry, storage, key, options) {
   var api = resolveStorage(storage)
   var item = sanitizeEntry(entry, true)
   if (!api) return { ok: false, items: [], error: 'storageUnavailable' }
   var storageKey = normalizeStorageKey(key)
-  var stored = readStoredItems(api, storageKey)
-  if (stored.error) return { ok: false, items: [], error: stored.error }
-  var items = sanitizeStoredItems(stored.items)
-  if (hasIncompatibleItem(stored.items)) return { ok: false, items: items, error: 'incompatibleItem' }
-  if (!item) return { ok: false, items: items, error: 'invalidEntry' }
+  var stored = inspect(api, storageKey)
+  if (!stored.ok) return stored
+  var items = stored.items
+  if (!item || !sanitizeEntry(item, false)) return { ok: false, items: items, error: 'invalidEntry' }
+  if (options && items.length === MAX_ITEMS && options.confirmedOldestId !== items[MAX_ITEMS - 1].id &&
+    !items.some(function (row) { return row.id === item.id })) {
+    return { ok: false, items: items, error: 'confirmationRequired' }
+  }
 
   var next = [item]
   for (var i = 0; i < items.length && next.length < MAX_ITEMS; i += 1) {
@@ -410,10 +436,9 @@ function removeResult(id, storage, key) {
   var safe = safeId(id)
   if (!api) return { ok: false, items: [], error: 'storageUnavailable' }
   var storageKey = normalizeStorageKey(key)
-  var stored = readStoredItems(api, storageKey)
-  if (stored.error) return { ok: false, items: [], error: stored.error }
-  var items = sanitizeStoredItems(stored.items)
-  if (hasIncompatibleItem(stored.items)) return { ok: false, items: items, error: 'incompatibleItem' }
+  var stored = inspect(api, storageKey)
+  if (!stored.ok) return stored
+  var items = stored.items
   if (!safe) return { ok: false, items: items, error: 'invalidId' }
   var next = items.filter(function (item) { return item.id !== safe })
   if (next.length === items.length) return { ok: false, items: items, error: 'notFound' }

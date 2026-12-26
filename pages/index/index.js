@@ -105,6 +105,7 @@ const HISTORY_READ_FAILED_TEXT = '本机历史暂时无法读取，请稍后重�
 // 读取失败只是暂时读不到（原数据还在）；数据损坏或版本不兼容时已阻止覆盖。
 function historyErrorText(error, fallback) {
   if (error === 'readFailed') return HISTORY_READ_FAILED_TEXT
+  if (error === 'confirmationRequired') return '本机记录已变化，请重新保存'
   if (hasRecoverableQuoteHistory({ error })) return '本机历史数据异常，已阻止覆盖'
   return fallback
 }
@@ -206,8 +207,14 @@ function editableNumber(value) {
 function convertUnitValue(value, fromUnit, toUnit) {
   if (isBlank(value) || fromUnit === toUnit) return value
   const n = rawNumber(value)
-  if (!Number.isFinite(n)) return value
-  return editableNumber(fromUnit === 'yuan' ? n / 10000 : n * 10000)
+  if (!Number.isFinite(n) || n < 0) return value
+  if (n === 0) return '0'
+  const [whole, fraction = ''] = String(value).trim().replace(/[+,]/g, '').split('.')
+  const digits = '0000' + whole + fraction + '0000'
+  const point = whole.length + (fromUnit === 'yuan' ? 0 : 8)
+  const integer = digits.slice(0, point).replace(/^0+/, '') || '0'
+  const decimal = digits.slice(point).replace(/0+$/, '')
+  return decimal ? integer + '.' + decimal : integer
 }
 
 const UNIT_AMOUNT_FIELDS = {
@@ -249,11 +256,15 @@ function rateModeSwitchPatch(formName, form, newMode) {
   // 原口径未知时只记新口径、不换算，避免按 12 倍误改。
   if (!form.rateMode || form.rateMode === newMode) return patch
   ;(RATE_MODE_FIELDS[formName] || []).forEach(function (field) {
-    const n = rawNumber(form[field])
-    if (!Number.isFinite(n)) return
+    const rate = parseNumberField(form[field], '', { noGrouping: true, min: 0 })
+    if (!rate.valid) return
+    const n = rate.value
+    const converted = newMode === 'monthly' ? n / 12 : n * 12
     // 月利率保留 12 位、年化保留 10 位：3.1 → 0.258333333333 → 3.1 原样往返，且按分计息的明细与原口径一致
     // （只留 8 位时 4.9% 切到月利率，100 万 360 期总利息会差几分钱）。
-    patch[`${formName}.${field}`] = plainNumber(newMode === 'monthly' ? loan.round(n / 12, 12) : loan.round(n * 12, 10), 12)
+    patch[`${formName}.${field}`] = n > rateLimit(form.rateMode).max
+      ? String(converted)
+      : plainNumber(loan.round(converted, newMode === 'monthly' ? 12 : 10), 12)
   })
   return patch
 }
@@ -613,7 +624,7 @@ function signedNumberField(value, label, options) {
   options = options || {}
   if (isBlank(value)) return { valid: false, error: `请输入${label}`, level: 'hint' }
   const n = rawNumber(value)
-  if (!Number.isFinite(n)) return { valid: false, error: `${label}格式不正确`, level: 'error' }
+  if (!Number.isFinite(n) || String(value).includes(',')) return { valid: false, error: `${label}格式不正确`, level: 'error' }
   if (options.integer && !Number.isInteger(n)) return { valid: false, error: `${label}必须是整数`, level: 'error' }
   if (options.min !== undefined && n < options.min) return { valid: false, error: `${label}不能小于${options.min}`, level: 'error' }
   if (options.max !== undefined && n > options.max) return { valid: false, error: `${label}不能大于${options.max}`, level: 'error' }
@@ -797,8 +808,12 @@ Page({
   },
 
   quoteHistoryRows(items) {
-    return (items || []).map(function (item) {
-      const rate = rawNumber(item.form && item.form.annualEffectiveRate)
+    return (items || []).map((item) => {
+      let rate = rawNumber(item.form && item.form.annualEffectiveRate)
+      if (item.tool === 'quote' && /\.\d{2}5$/.test(String(rate))) {
+        const result = this.buildQuoteResult(Object.assign({}, item.form, { purpose: item.loanType }))
+        if (result.valid) rate = result.raw.annualEffectiveRate * 100
+      }
       const cost = item.amounts && Number(item.amounts.totalFinancingCost)
       const feeStatus = item.form && item.form.feeStatus
       const feeInputRecorded = item.form &&
@@ -1205,16 +1220,19 @@ Page({
     const quoteForm = Object.assign(createQuoteForm(), item.form || {}, { purpose: item.loanType })
     this.quoteFormMonthsEdited = true
     const quoteResult = this.buildQuoteResult(quoteForm)
+    const cost = item.amounts && item.amounts.totalFinancingCost
+    const changed = quoteResult.valid && Number.isFinite(cost) && cost !== quoteResult.raw.totalFinancingCost
+    const error = changed ? '与保存时的成本不一致，请核对金额后重新计算' : quoteResult.error
     this.setData(Object.assign({
       screenMode: 'quote',
-      quoteStep: quoteResult.valid ? 4 : 3,
+      quoteStep: error ? 3 : 4,
       quoteSelectedPurpose: item.loanType,
       quoteForm,
       quoteResult,
-      quoteHistoryId: item.id,
+      quoteHistoryId: changed ? '' : item.id,
       quoteHistorySignature: this.quoteComparisonSignature({ purpose: item.loanType }, quoteForm),
-      quoteError: quoteResult.valid ? '' : (quoteResult.error || '历史记录缺少必要信息，请补全后重新计算'),
-      quoteErrorStep: quoteResult.valid ? 0 : 3
+      quoteError: error,
+      quoteErrorStep: error ? 3 : 0
     }, this.quoteComparisonPatch(item.loanType)), () => this.scrollToTop())
   },
 
@@ -1345,6 +1363,7 @@ Page({
   },
 
   exportQuoteReport() {
+    if (this.exportingPdf) return
     const result = this.data.quoteResult || {}
     if (!result.valid) {
       wx.showToast({ title: result.error || '请先完成报价', icon: 'none' })
@@ -1391,7 +1410,10 @@ Page({
               showMenu: true,
               success: finish,
               fail: openFailed,
-              complete: finish
+              complete(res) {
+                if (res && /:fail/.test(res.errMsg)) openFailed()
+                else finish()
+              }
             })
           } catch (error) {
             openFailed()
@@ -1466,8 +1488,16 @@ Page({
       ? this.data.quoteHistoryId
       : 'q' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 0xFFFFFF).toString(36)
     const state = history.inspect()
+    if (!state.ok) {
+      wx.showToast({ title: historyErrorText(state.error, '保存失败，请重试'), icon: 'none' })
+      return
+    }
     // 已满上限时再存新报告会挤掉最早一份，先说明并确认。
-    if (state.ok && state.items.length >= history.MAX_ITEMS && !state.items.some((item) => item.id === id) && wx.showModal) {
+    if (state.items.length >= history.MAX_ITEMS && !state.items.some((item) => item.id === id)) {
+      if (typeof wx.showModal !== 'function') {
+        wx.showToast({ title: '无法确认删除，未保存', icon: 'none' })
+        return
+      }
       const self = this
       this.quoteSaving = true
       try {
@@ -1477,7 +1507,7 @@ Page({
           confirmText: '继续保存',
           success(res) {
             self.quoteSaving = false
-            if (res.confirm) self.writeQuoteReport(result, id, signature)
+            if (res.confirm) self.writeQuoteReport(result, id, signature, state.items[state.items.length - 1].id)
           },
           fail() {
             self.quoteSaving = false
@@ -1495,20 +1525,29 @@ Page({
     this.writeQuoteReport(result, id, signature)
   },
 
-  writeQuoteReport(result, id, signature) {
+  writeQuoteReport(result, id, signature, confirmedOldestId = '') {
+    if (this.quoteComparisonSignature(this.data.quoteResult) !== signature) {
+      wx.showToast({ title: '报价已变化，请重新保存', icon: 'none' })
+      return
+    }
+    const form = Object.assign({}, this.data.quoteForm, {
+      annualEffectiveRate: Number(percent(result.raw.annualEffectiveRate, 2).slice(0, -1))
+    })
+    ;['principal', 'monthlyPayment', 'balloonAmount', 'upfrontFee', 'periodicFee'].forEach((field) => {
+      const value = rawNumber(form[field])
+      if (Number.isFinite(value) && loan.round(value, 8) !== value) form[field] = loan.round(value, 2)
+    })
     const saved = history.saveResult({
       id,
       loanType: result.purpose,
       tool: 'quote',
       title: quotePurposeLabel(result.purpose) + '报价体检',
       summary: result.summaryText,
-      form: Object.assign({}, this.data.quoteForm, {
-        annualEffectiveRate: result.raw.annualEffectiveRate * 100
-      }),
+      form,
       amounts: {
         totalFinancingCost: result.raw.totalFinancingCost
       }
-    })
+    }, undefined, undefined, { confirmedOldestId })
     if (!saved.ok) {
       wx.showToast({ title: historyErrorText(saved.error, '保存失败，请检查本机存储空间'), icon: 'none' })
       return
@@ -1676,6 +1715,7 @@ Page({
   },
 
   exportSchedulePdf() {
+    if (this.exportingPdf) return
     const rows = this.fullSchedule || []
     if (!rows.length) {
       wx.showToast({ title: '暂无明细', icon: 'none' })
@@ -1868,6 +1908,9 @@ Page({
     const totalPeriodicFee = periodicFee * term.value
     // 与折算利率同口径：引擎按全部现金流算利息（0 息抹零的分币尾差按 0 计）再加前置费用。
     const totalFinancingCost = actual.totalFinancingCost
+    if (Math.max(actual.totalPayment, totalFinancingCost) * 100 > Number.MAX_SAFE_INTEGER) {
+      return invalid('还款总额过大，请核对本金、还款金额和期数')
+    }
     const lastPayment = cashflows[cashflows.length - 1]
     const maxPayment = Math.max.apply(null, cashflows)
     const maxCashPressure = Math.max(maxPayment, upfrontFee)
@@ -2140,7 +2183,10 @@ Page({
       `总利息：${money(result.totalInterest)} 元`
     ]).join('\n')
     // 等额本金逐月递减，结论写首月并给出末期，避免把首月当成每月。
-    const decreasingText = form.method === 'equalPrincipal' ? '，逐月递减至末期 ' + money(result.lastPayment) + ' 元' : ''
+    const decreasing = form.method === 'equalPrincipal' && result.schedule.every((row, i, rows) => !i || row.payment < rows[i - 1].payment)
+    const decreasingText = form.method === 'equalPrincipal'
+      ? (decreasing ? '，逐月递减至末期 ' : '，末期 ') + money(result.lastPayment) + ' 元'
+      : ''
 
     return {
       valid: true,
@@ -2464,8 +2510,10 @@ Page({
 
     const annualRate = asAnnualRate(form.annualRate, form.rateMode)
     const result = loan.calcBalloonLoan(principal, annualRate, term.value, balloonAmount)
+    if (!loan.isReliableBalloonSchedule(result)) return invalid(SCHEDULE_PRECISION_ERROR)
     const normal = loan.calcEqualInstallment(principal, annualRate, term.value)
-    if (!Number.isFinite(result.monthlyPayment) || !loan.isReliableEqualInstallmentSchedule(normal)) return invalid(SCHEDULE_PRECISION_ERROR)
+    const comparable = loan.isReliableEqualInstallmentSchedule(normal)
+    if (!comparable && balloonAmount !== principal) return invalid(SCHEDULE_PRECISION_ERROR)
     const monthlyPayment = term.value > 1 ? result.schedule[0].payment : result.monthlyPayment
     const copyText = context.concat([
       `贷款本金：${money(result.principal)} 元`,
@@ -2475,7 +2523,7 @@ Page({
       `月供：${money(monthlyPayment)} 元`,
       `末期还款(含尾款)：${money(result.lastPayment)} 元`,
       `总利息：${money(result.totalInterest)} 元`,
-      `对比等额本息：月供 ${money(normal.schedule[0].payment)} 元 / 总利息 ${money(normal.totalInterest)} 元`
+      comparable ? `对比等额本息：月供 ${money(normal.schedule[0].payment)} 元 / 总利息 ${money(normal.totalInterest)} 元` : '对比等额本息：无法可靠估算'
     ]).join('\n')
 
     return {
@@ -2488,8 +2536,8 @@ Page({
       lastPayment: money(result.lastPayment),
       totalInterest: money(result.totalInterest),
       totalPayment: money(result.totalPayment),
-      normalMonthly: money(normal.schedule[0].payment),
-      normalInterest: money(normal.totalInterest),
+      normalMonthly: comparable ? money(normal.schedule[0].payment) : '—',
+      normalInterest: comparable ? money(normal.totalInterest) : '—',
       schedulePreview: schedulePreview(result.schedule, this.data.scheduleStartYm),
       copyText
     }
@@ -2638,13 +2686,13 @@ Page({
     const months = parseNumberField(form.months, '还款期数', { integer: true, min: 2, max: 600 })
     if (!months.valid) return invalid(months.error, months.level)
     // 校验顺序与界面一致：当前 LPR → 加点 → 起始期数 → 情景 LPR。
-    const initialLpr = parseNumberField(form.initialLpr, '合同当前 5 年期 LPR', { min: 0, max: 100 })
+    const initialLpr = parseNumberField(form.initialLpr, '合同当前 5 年期 LPR', { min: 0, max: 100, noGrouping: true })
     if (!initialLpr.valid) return invalid(initialLpr.error, initialLpr.level)
     const spread = signedNumberField(form.spreadBps, '合同加点', { min: -10000, max: 10000 })
     if (!spread.valid) return invalid(spread.error, spread.level)
     const reprice = parseNumberField(form.repriceMonth, '情景起始期数', { integer: true, min: 2, max: months.value })
     if (!reprice.valid) return invalid(reprice.error, reprice.level)
-    const scenarioLpr = parseNumberField(form.scenarioLpr, '假设调整后 5 年期 LPR', { min: 0, max: 100 })
+    const scenarioLpr = parseNumberField(form.scenarioLpr, '假设调整后 5 年期 LPR', { min: 0, max: 100, noGrouping: true })
     if (!scenarioLpr.valid) return invalid(scenarioLpr.error, scenarioLpr.level)
     // 引擎对负利率和期数顺序错误共用 invalidRatePath；期数页面已校验，这里先拦负利率给出准确原因。
     if (initialLpr.value + spread.value / 100 < 0 || scenarioLpr.value + spread.value / 100 < 0) {
@@ -2677,19 +2725,22 @@ Page({
       ? baseline.schedule[reprice.value - 1].payment
       : result.schedule[reprice.value - 2].payment
     const paymentChange = repricePayment - baselinePayment
-    const initialRate = result.ratePath[0].annualRate
-    const nextRate = result.ratePath[1].annualRate
+    const showRate = (rate) => (loan.round(rate, 2) === rate ? rate.toFixed(2) : plainNumber(rate, 10)) + '%'
+    const initialRate = showRate(result.ratePath[0].annualRate)
+    const nextRate = showRate(result.ratePath[1].annualRate)
     const changeText = loan.round(paymentChange, 2) === 0
       ? '与原利率同期相同'
       : `比原利率同期${paymentChange > 0 ? '多' : '少'} ${money(Math.abs(paymentChange))} 元`
-    const summaryText = `假设第 ${reprice.value} 期起 LPR 为 ${numberText(form.scenarioLpr)}%（执行利率 ${percent(nextRate / 100, 2)}），当期还款 ${money(repricePayment)} 元，${changeText}`
+    const summaryText = `假设第 ${reprice.value} 期起 LPR 为 ${numberText(form.scenarioLpr)}%（执行利率 ${nextRate}），当期还款 ${money(repricePayment)} 元，${changeText}`
     const copyText = context.concat([
       `本金：${money(result.principal)} 元`,
       `还款期数：${months.value} 期`,
       `还款方式：${methodName(form.method)}`,
       `合同加点：${spread.value > 0 ? '+' : ''}${spread.value} bp`,
-      `当前情景利率：${percent(initialRate / 100, 2)}`,
-      `第 ${reprice.value} 期起情景利率：${percent(nextRate / 100, 2)}`,
+      `当前 LPR：${numberText(form.initialLpr)}%`,
+      `调整后 LPR：${numberText(form.scenarioLpr)}%`,
+      `当前情景利率：${initialRate}`,
+      `第 ${reprice.value} 期起情景利率：${nextRate}`,
       `首期还款：${money(firstPayment)} 元`,
       `重定价后当期还款：${money(repricePayment)} 元`,
       `重定价当期变化（较原利率同期）：${money(paymentChange)} 元`,
@@ -2702,8 +2753,8 @@ Page({
       error: '',
       errorLevel: '',
       summaryText,
-      initialRate: percent(initialRate / 100, 2),
-      scenarioRate: percent(nextRate / 100, 2),
+      initialRate,
+      scenarioRate: nextRate,
       firstPayment: money(firstPayment),
       repricePayment: money(repricePayment),
       totalInterest: money(result.totalInterest),
@@ -2764,8 +2815,8 @@ Page({
       const settlementInterest = parseNumberField(form.settlementInterest, '账单应计利息', { min: 0 })
       if (!settlementInterest.valid) return invalid(settlementInterest.error, settlementInterest.level)
       // 账单应计利息按元；单期计息最长 62 天（同引擎按日上限），超过“剩余本金 × 年利率 × 62/360”基本是单位或金额抄错。
-      const settlementLimit = loan.round(options.remainingPrincipal * options.annualRate / 100 * MAX_ACCRUAL_DAYS / 360, 2)
-      if (settlementInterest.value > settlementLimit) {
+      const settlementLimit = loan.dailyInterest(options.remainingPrincipal, options.annualRate, MAX_ACCRUAL_DAYS, 360)
+      if (loan.round(settlementInterest.value, 2) > settlementLimit) {
         return invalid(`账单应计利息超过剩余本金按当前利率计 ${MAX_ACCRUAL_DAYS} 天的利息（${money(settlementLimit)} 元），请核对金额（按元填写）`)
       }
       options.settlementInterest = settlementInterest.value
@@ -2803,9 +2854,13 @@ Page({
       ? '账单应计利息已录入；后续还款计划仍按固定利率和剩余期数估算，以结清试算单为准。'
       : `按 ${DAY_COUNT_LABELS[result.dayCount] || result.dayCount} 估算 ${result.accrualDays} 天应计利息；后续还款计划仍为估算。`
     if (!penaltyKnown) scopeText += ' 违约金尚未核对，当前按 0 暂估。'
+    const nextPayment = result.schedule[0]
+    if (nextPayment && nextPayment.payment !== result.newMonthlyPayment) {
+      scopeText += ` 新月供按整期计算，下期扣除已结利息后应还 ${money(nextPayment.payment)} 元。`
+    }
     const futureNet = result.netFutureInterestSaved
     const summaryText = !penaltyKnown
-      ? '预计节省后续计划利息约 ' + money(result.futureInterestSaved) + ' 元；违约金未核对'
+      ? (futureNet < 0 ? '后续利息预计多支出约 ' : '预计节省后续计划利息约 ') + money(Math.abs(futureNet)) + ' 元；违约金未核对'
       : (futureNet < 0
           ? '扣违约金后，预计后续计划利息反而多支出约 ' + money(Math.abs(futureNet)) + ' 元'
           : '扣违约金后，预计节省后续计划利息约 ' + money(futureNet) + ' 元')
@@ -2947,7 +3002,7 @@ Page({
     ].filter(Boolean)).join('\n')
 
     const prepaySummary = !penaltyKnown
-      ? '预计节省利息约 ' + money(result.interestSaved) + ' 元；违约金未核对'
+      ? (result.interestSaved < 0 ? '利息预计多支出约 ' : '预计节省利息约 ') + money(Math.abs(result.interestSaved)) + ' 元；违约金未核对'
       : (result.netSaved < 0
           ? '扣违约金后不划算，净亏约 ' + money(Math.abs(result.netSaved)) + ' 元'
           : '扣违约金后净省约 ' + money(result.netSaved) + ' 元')

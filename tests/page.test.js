@@ -6086,6 +6086,270 @@ g('平息换算按年化费率填写时总利息正好半分进位，来回切�
   assert.ok(halves >= 20, String(halves))
 })
 
+g('满额保存遇到短暂读失败、确认不可用或确认对象变更时保留原记录', () => {
+  delete localStorage[historyKey]
+  const add = (id) => historyModule.save({ id, loanType: 'car', tool: 'quote', form: quoteFixture() })
+  for (let i = 0; i < historyModule.MAX_ITEMS; i++) add('saved-' + i)
+  const before = localStorage[historyKey]
+  const get = wx.getStorageSync
+  const modal = wx.showModal
+  try {
+    readyQuote({ monthlyPayment: '7000' })
+    let reads = 0
+    wx.getStorageSync = (key) => {
+      if (++reads === 1) throw new Error('busy')
+      return get(key)
+    }
+    page.saveQuoteReport()
+    assert.strictEqual(reads, 1)
+    assert.strictEqual(toastOptions.title, '本机历史暂时无法读取，请稍后重试')
+    assert.strictEqual(localStorage[historyKey], before)
+    wx.getStorageSync = get
+    wx.showModal = undefined
+    page.saveQuoteReport()
+    assert.strictEqual(localStorage[historyKey], before)
+    let pending
+    wx.showModal = (o) => { pending = o }
+    page.saveQuoteReport()
+    add('other')
+    const changed = localStorage[historyKey]
+    pending.success({ confirm: true })
+    assert.strictEqual(localStorage[historyKey], changed)
+    assert.ok(toastOptions.title.includes('重新保存'))
+  } finally {
+    wx.getStorageSync = get
+    wx.showModal = modal
+    delete localStorage[historyKey]
+    page.startNewQuote()
+  }
+})
+
+g('历史报告结构损坏时不按等额月供重算，不覆盖原数据', () => {
+  delete localStorage[historyKey]
+  readyQuote({ structure: 'balloon', balloonAmount: '60000' })
+  page.saveQuoteReport()
+  const stored = JSON.parse(localStorage[historyKey])
+  stored.items[0].form.structure = 'invalid'
+  const before = JSON.stringify(stored)
+  localStorage[historyKey] = before
+  page.openHistory()
+  assert.strictEqual(page.data.quoteHistoryRecovery, true)
+  page.restoreQuoteHistory(r3bEv({ id: stored.items[0].id }))
+  assert.strictEqual(page.data.screenMode, 'history')
+  readyQuote()
+  page.saveQuoteReport()
+  assert.strictEqual(localStorage[historyKey], before)
+  delete localStorage[historyKey]
+})
+
+g('保存、历史列表和重新打开只按同一精度舍入一次', () => {
+  delete localStorage[historyKey]
+  ;[
+    { principal: '250000', structure: 'interestOnly', monthlyPayment: '1043.42' },
+    { monthlyPayment: '6750.004999999' },
+    { claimedRate: '0.000000001' },
+    { claimedRate: '3.123456789' },
+    { structure: 'balloon', monthlyPayment: '1000', balloonAmount: '200000.004999999' },
+    { principal: '1000000000000', monthlyPayment: '60000000000' }
+  ].forEach((form) => {
+    const result = readyQuote(form)
+    assert.ok(result.valid, result.error)
+    page.saveQuoteReport()
+    page.openHistory()
+    const row = page.data.quoteHistory[0]
+    assert.strictEqual(row.annualEffectiveRate, result.annualEffectiveRate)
+    assert.strictEqual(row.totalFinancingCost, result.costText)
+    page.restoreQuoteHistory(r3bEv({ id: row.id }))
+    assert.strictEqual(page.data.quoteResult.copyText, result.copyText)
+  })
+  delete localStorage[historyKey]
+})
+
+g('旧报告年化在舍入边界时展示与重开一致，成本不符需核对且不覆盖旧记录', () => {
+  const old = (form, totalFinancingCost) => JSON.stringify({ schemaVersion: 1, items: [{
+    id: 'old', schemaVersion: 1, createdAt: Date.now(), loanType: 'car', tool: 'quote',
+    form: quoteFixture(form), amounts: { totalFinancingCost }
+  }] })
+  const before = old({ principal: '250000', structure: 'interestOnly', monthlyPayment: '1043.42', annualEffectiveRate: '5.125' }, 37563.12)
+  localStorage[historyKey] = before
+  page.startNewQuote()
+  page.openHistory()
+  assert.strictEqual(page.data.quoteHistory[0].annualEffectiveRate, '5.12%')
+  page.restoreQuoteHistory(r3bEv({ id: 'old' }))
+  assert.strictEqual(page.data.quoteResult.annualEffectiveRate, '5.12%')
+  assert.strictEqual(localStorage[historyKey], before)
+  const changed = old({ monthlyPayment: '6750.005' }, 43000)
+  localStorage[historyKey] = changed
+  page.openHistory()
+  page.restoreQuoteHistory(r3bEv({ id: 'old' }))
+  assert.strictEqual(page.data.quoteStep, 3)
+  assert.ok(page.data.quoteError.includes('核对'))
+  assert.strictEqual(localStorage[historyKey], changed)
+  page.nextQuoteStep()
+  page.saveQuoteReport()
+  assert.strictEqual(historyModule.load().length, 2)
+  assert.strictEqual(historyModule.load()[1].amounts.totalFinancingCost, 43000)
+  delete localStorage[historyKey]
+})
+
+g('元万切换保留分币金额和有效性，利率中的逗号不能因切换而生效', () => {
+  c2Open('car', 'payment')
+  page.fillSample()
+  ;['200000.00495', '200000.005', '200000.01499'].forEach((value) => {
+    b3Type('paymentForm', 'principal', value)
+    const before = c1Copy()
+    b3Tap('paymentForm', 'unit', 'wan')
+    assert.strictEqual(c1Copy(), before)
+    b3Tap('paymentForm', 'unit', 'yuan')
+    assert.strictEqual(c1Copy(), before)
+  })
+  b3Type('paymentForm', 'annualRate', '1,125')
+  b3Tap('paymentForm', 'rateMode', 'monthly')
+  assert.strictEqual(page.data.paymentForm.annualRate, '1,125')
+  assert.strictEqual(page.data.paymentResult.error, '月利率格式不正确')
+  assert.strictEqual(page.fullSchedule.length, 0)
+  b3Tap('paymentForm', 'rateMode', 'annual')
+  assert.strictEqual(page.data.paymentResult.valid, false)
+  page.fillSample()
+  b3Type('paymentForm', 'annualRate', '1200.000000000001')
+  b3Tap('paymentForm', 'rateMode', 'monthly')
+  assert.strictEqual(page.data.paymentResult.valid, false)
+  b3Type('paymentForm', 'annualRate', '100.00000000000001')
+  b3Tap('paymentForm', 'rateMode', 'annual')
+  assert.strictEqual(page.data.paymentResult.valid, false)
+  b3Type('paymentForm', 'annualRate', '3')
+  b3Type('paymentForm', 'principal', '1000000000000.0001')
+  b3Tap('paymentForm', 'unit', 'wan')
+  assert.ok(page.data.paymentResult.error.includes('过大'))
+  b3Tap('paymentForm', 'unit', 'yuan')
+  assert.ok(page.data.paymentResult.error.includes('过大'))
+  b3Tap('paymentForm', 'inputMode', 'price')
+  b3Type('paymentForm', 'carPrice', '200000')
+  b3Type('paymentForm', 'downPayment', '-0.00499')
+  b3Tap('paymentForm', 'unit', 'wan')
+  assert.strictEqual(page.data.paymentResult.error, '首付金额不能小于0')
+  b3Tap('paymentForm', 'unit', 'yuan')
+  assert.strictEqual(page.data.paymentResult.error, '首付金额不能小于0')
+  b3Type('paymentForm', 'downPayment', '-0')
+  b3Tap('paymentForm', 'unit', 'wan')
+  assert.strictEqual(page.data.paymentForm.downPayment, '0')
+  assert.strictEqual(page.data.paymentResult.valid, true)
+  page.fillSample()
+})
+
+g('尾款还款计划失真不出结果，全额尾款不受普通对照表影响', () => {
+  c2Open('car', 'balloon')
+  page.setData({ balloonForm: { ...c2Pristine.balloonForm, principal: '100000', months: '120', balloonRatio: '50' } })
+  ;['120', '150'].forEach((value) => {
+    b3Type('balloonForm', 'annualRate', value)
+    assert.ok(page.data.balloonResult.error.includes('无法可靠生成还款计划'))
+    assert.strictEqual(page.fullSchedule.length, 0)
+  })
+  b3Type('balloonForm', 'balloonAmount', '100000')
+  b3Type('balloonForm', 'annualRate', '240')
+  assert.strictEqual(page.data.balloonResult.valid, true)
+  assert.strictEqual(page.data.balloonResult.lastPayment, '120000.00')
+  assert.strictEqual(page.data.balloonResult.normalMonthly, '—')
+  assert.ok(c1Copy().includes('无法可靠'))
+  Object.assign(page.data.balloonForm, { principal: '5100', months: '1', annualRate: '3.1' })
+  b3Tap('balloonForm', 'balloonRatio', '30')
+  assert.strictEqual(page.data.balloonResult.monthlyPayment, '3583.18')
+  assert.strictEqual(page.data.balloonResult.lastPayment, '5113.18')
+})
+
+g('提前还款利息增加也保留负差额，违约金已知和未知都给出提示', () => {
+  c2Open('home', 'prepay')
+  page.setData({ prepayForm: {
+    ...c2Pristine.prepayForm, unit: 'yuan', annualRate: '4.9', reduceMode: 'payment',
+    principal: '1000000', months: '360', paidMonths: '0', prepayAmount: '1',
+    remainingPrincipal: '1000000', remainingMonths: '360', prepayPrincipal: '1', settlementInterest: '0'
+  } })
+  ;['quick', 'exact'].forEach((mode) => {
+    b3Tap('prepayForm', 'mode', mode)
+    assert.ok(page.data.prepayResult.summaryText.includes('多支出约 0.89 元'))
+    assert.strictEqual(page.data.prepayResult.netSavedNegative, true)
+    b3Type('prepayForm', mode === 'quick' ? 'penaltyPercent' : 'penaltyValue', '0')
+    assert.ok(c1Copy().includes('-0.89 元'))
+    assert.ok(captureSchedulePdf().summary.some((line) => line.includes('-0.89 元')))
+  })
+})
+
+g('62 天的账单上限和按日计息一致，首期应还按剩余计息展示', () => {
+  c2Open('home', 'prepay')
+  page.setData({ prepayForm: {
+    ...c2Pristine.prepayForm, mode: 'exact', unit: 'yuan', annualRate: '2.51', remainingPrincipal: '153000',
+    remainingMonths: '240', prepayPrincipal: '10000', settlementMode: 'daily', lastSettledDate: '2026-05-01',
+    prepayDate: '2026-07-02', dayCount: 'ACT_360', penaltyValue: '0'
+  } })
+  page.recalculate()
+  assert.strictEqual(page.data.prepayResult.accruedInterest, '661.39')
+  b3Tap('prepayForm', 'settlementMode', 'statement')
+  b3Type('prepayForm', 'settlementInterest', '661.39')
+  assert.strictEqual(page.data.prepayResult.valid, true)
+  b3Type('prepayForm', 'settlementInterest', '661.40')
+  assert.ok(page.data.prepayResult.error.includes('661.39 元'))
+  Object.assign(page.data.prepayForm, { annualRate: '3.6', remainingPrincipal: '100000', remainingMonths: '2', prepayPrincipal: '60000', settlementInterest: '150' })
+  page.recalculate()
+  const r = page.data.prepayResult
+  assert.strictEqual(r.newMonthlyPayment, '40120.00')
+  assert.strictEqual(page.fullSchedule[0].payment, '40060.00')
+  assert.ok(r.scopeText.includes('整期') && r.scopeText.includes('40060.00 元'))
+  assert.ok(captureSchedulePdf().summary.join('').includes(r.scopeText))
+})
+
+g('零息组合贷不宣称递减，LPR 原始利率和执行利率在复制和导出时可核对', () => {
+  c2Open('home', 'combo')
+  page.fillSample()
+  b3Tap('comboForm', 'method', 'equalPrincipal')
+  b3Type('comboForm', 'commercialRate', '0')
+  b3Type('comboForm', 'fundRate', '0')
+  assert.ok(!page.data.comboResult.summaryText.includes('递减'))
+  b3Type('comboForm', 'commercialPrincipal', '99.9999')
+  assert.strictEqual(page.data.comboResult.primaryPayment, '3888.89')
+  assert.strictEqual(page.data.comboResult.lastPayment, '3888.88')
+  assert.ok(!page.data.comboResult.summaryText.includes('递减'))
+  c2Open('home', 'lpr')
+  page.fillSample()
+  b3Type('lprForm', 'initialLpr', '3.1')
+  b3Type('lprForm', 'spreadBps', '0')
+  b3Type('lprForm', 'scenarioLpr', '3.104')
+  assert.strictEqual(page.data.lprResult.scenarioRate, '3.104%')
+  const summary = captureSchedulePdf().summary
+  ;['当前 LPR：3.1%', '调整后 LPR：3.104%', '第 13 期起情景利率：3.104%'].forEach((line) => {
+    assert.ok(c1Copy().includes(line))
+    assert.ok(summary.includes(line))
+  })
+  b3Type('lprForm', 'spreadBps', '1,125')
+  assert.strictEqual(page.data.lprResult.error, '合同加点格式不正确')
+})
+
+g('导出锁生效后不再生成两类 PDF', () => {
+  c2Open('home', 'payment')
+  page.fillSample()
+  readyQuote()
+  page.exportingPdf = true
+  try {
+    assert.strictEqual(Boolean(captureSchedulePdf()), false)
+    assert.strictEqual(Boolean(captureQuotePdf()), false)
+  } finally {
+    page.exportingPdf = false
+  }
+})
+
+g('打开 PDF 仅通过 complete 报告失败时，提示并清理本次文件', () => {
+  const original = wx.openDocument
+  const count = removedFilePaths.length
+  try {
+    wx.openDocument = (options) => options.complete({ errMsg: 'openDocument:fail' })
+    page.exportQuoteReport()
+    assert.strictEqual(toastOptions.title, '打开PDF失败')
+    assert.deepStrictEqual(removedFilePaths.slice(count), [writtenFile.filePath])
+    assert.strictEqual(page.exportingPdf, false)
+  } finally {
+    wx.openDocument = original
+  }
+})
+
 assert.deepStrictEqual(gFailures, [])
 
 console.log('page checks passed')

@@ -174,6 +174,22 @@ assert.strictEqual(capped.length, history.MAX_ITEMS)
 assert.strictEqual(capped[0].id, 'row-34')
 assert.strictEqual(capped[capped.length - 1].id, 'row-5')
 
+const guardedStorage = createMemoryStorage()
+guardedStorage.data[key] = storage.data[key]
+const newItem = entry('guarded', start + 35000)
+const guardedWrite = (item, confirmedOldestId) => history.saveResult(item, guardedStorage, key, { confirmedOldestId })
+assert.strictEqual(guardedWrite(newItem, '').error, 'confirmationRequired')
+assert.strictEqual(guardedStorage.data[key], storage.data[key])
+assert.ok(guardedWrite(entry('row-5', start + 35001), '').ok)
+const reordered = guardedStorage.data[key]
+assert.strictEqual(guardedWrite(newItem, 'row-5').error, 'confirmationRequired')
+assert.strictEqual(guardedStorage.data[key], reordered)
+assert.ok(guardedWrite(newItem, 'row-6').ok)
+const guardedIds = history.load(guardedStorage).map((row) => row.id)
+assert.strictEqual(guardedIds.length, history.MAX_ITEMS)
+assert.deepStrictEqual(guardedIds.slice(0, 2), ['guarded', 'row-5'])
+assert.ok(!guardedIds.includes('row-6'))
+
 const replacement = entry('row-20', start + 999999)
 replacement.summary = '更新后的结论'
 const afterReplacement = history.save(replacement, storage)
@@ -296,6 +312,75 @@ assert.strictEqual(history.load(generatedIdStorage)[0].id, 'q1380013-80001')
 const generatedIdSave = history.saveResult(Object.assign(entry('q-next', '2026-08-07T00:05:00.000Z'), { tool: 'quote' }), generatedIdStorage)
 assert.strictEqual(generatedIdSave.ok, true)
 assert.deepStrictEqual(generatedIdSave.items.map((item) => item.id), ['q-next', 'q1380013-80001'])
+
+const quoteStorage = createMemoryStorage()
+const quoteEntry = {
+  id: 'balloon', createdAt: start, loanType: 'car', tool: 'quote',
+  form: { principal: '200000', months: '36', monthlyPayment: '6750', structure: 'balloon', balloonAmount: '60000', feeStatus: 'known', upfrontFee: '500', periodicFee: '0' },
+  amounts: { totalFinancingCost: 103500 }
+}
+assert.ok(history.saveResult(quoteEntry, quoteStorage).ok)
+const savedQuote = history.load(quoteStorage)[0]
+function withClaimedRate(claimedRate) {
+  return { ...quoteEntry, form: { ...quoteEntry.form, claimedRate, claimedRateMode: 'annual', annualRate: '3.123456789' } }
+}
+;[
+  ['0.000000001', '0.000000001'], ['3.123456789', '3.123456789'], ['0', '0'], [0, '0'],
+  [1.25e-9, '0.00000000125'], ['+0003.1' + '0'.repeat(1000), '3.1'],
+  [Number.MIN_VALUE, '0.' + '0'.repeat(323) + '5']
+].forEach(([value, expected]) => {
+  const saved = history.saveResult(withClaimedRate(value), quoteStorage)
+  assert.ok(saved.ok)
+  assert.strictEqual(saved.items[0].form.claimedRate, expected)
+  assert.strictEqual(history.load(quoteStorage)[0].form.claimedRate, expected)
+  assert.strictEqual(saved.items[0].form.annualRate, '3.12345679')
+})
+;['-0.000000001', '10001', '0x10', '1e-9', '1,125', NaN, Infinity, { toString: 0 }, '姓名=张三'].forEach((value) => {
+  assert.strictEqual(history.sanitizeEntry(withClaimedRate(value)).form.claimedRate, undefined)
+})
+;[{ monthlyPayment: '6750' }, { claimedRate: '3.1' }, { structure: 'invalid' }].forEach((form) => {
+  const before = quoteStorage.data[key]
+  assert.strictEqual(history.saveResult({ ...quoteEntry, form }, quoteStorage).error, 'invalidEntry')
+  assert.strictEqual(quoteStorage.data[key], before)
+  assert.ok(history.inspect(quoteStorage).ok)
+})
+const invalidValue = { toString: 0 }
+;[
+  { structure: 'invalid' }, { structure: undefined }, { structure: ['balloon'] }, { structure: invalidValue },
+  { upfrontFee: 'NaN' }, { periodicFee: invalidValue }, { feeStatus: 'broken' }, { feeStatus: undefined }
+].forEach((patch) => {
+  const broken = { ...savedQuote, form: { ...savedQuote.form, ...patch } }
+  const raw = JSON.stringify({ schemaVersion: history.SCHEMA_VERSION, items: [broken] })
+  quoteStorage.data[key] = raw
+  assert.strictEqual(history.inspect(quoteStorage).error, 'incompatibleItem')
+  assert.deepStrictEqual(history.load(quoteStorage), [])
+  assert.strictEqual(history.saveResult(newItem, quoteStorage).error, 'incompatibleItem')
+  assert.strictEqual(history.removeResult(savedQuote.id, quoteStorage).error, 'incompatibleItem')
+  assert.strictEqual(quoteStorage.data[key], raw)
+  assert.ok(history.clearResult(quoteStorage).ok)
+})
+;[
+  { schemaVersion: invalidValue, items: [] },
+  { schemaVersion: history.SCHEMA_VERSION, items: [savedQuote, savedQuote] },
+  ...['schemaVersion', 'id', 'title', 'summary', 'form', 'amounts'].map((field) => ({
+    schemaVersion: history.SCHEMA_VERSION, items: [{ ...savedQuote, [field]: invalidValue }]
+  }))
+].forEach((badData) => {
+  const raw = JSON.stringify(badData)
+  quoteStorage.data[key] = raw
+  assert.strictEqual(history.inspect(quoteStorage).ok, false)
+  assert.strictEqual(history.saveResult(newItem, quoteStorage).ok, false)
+  assert.strictEqual(quoteStorage.data[key], raw)
+  assert.ok(history.clearResult(quoteStorage).ok)
+})
+const largeQuote = {
+  ...quoteEntry,
+  form: { principal: '1000000000000', months: '36', monthlyPayment: '60000000000', structure: 'equalPayment', feeStatus: 'none' },
+  amounts: { totalFinancingCost: 1160000000000 }
+}
+assert.ok(history.saveResult(largeQuote, quoteStorage).ok)
+assert.strictEqual(history.load(quoteStorage)[0].amounts.totalFinancingCost, 1160000000000)
+assert.strictEqual(history.sanitizeEntry({ ...largeQuote, amounts: { totalFinancingCost: 1e14 } }).amounts.totalFinancingCost, undefined)
 
 ;[
   '电话13800138000.36期方案',

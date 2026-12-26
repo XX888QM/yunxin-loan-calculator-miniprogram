@@ -168,6 +168,86 @@ assertScheduleBalances(loan.calcInterestOnly(120000, 12, 12))
 assertScheduleBalances(loan.calcBalloonLoan(200000, 14.4, 36, 80000))
 assertScheduleBalances(loan.calcCompositeLoan(1000000, 3.45, 500000, 2.85, 360, 'equalInstallment'))
 
+;(function () {
+  const quick = (strict) => loan.calcPrepayment(1000000, 4.9, 360, 0, 1, 'payment', 0, 0.1, 'equalInstallment', undefined, { strict })
+  const exact = (accrual) => loan.calcExactPrepayment(Object.assign({
+    remainingPrincipal: 1000000, annualRate: 4.9, remainingMonths: 360,
+    prepayPrincipal: 1, reduceMode: 'payment', penaltyValue: 0.1
+  }, accrual))
+  const statement = exact({ settlementInterest: 0 })
+  const daily = exact({ lastSettledDate: '2026-05-01', prepayDate: '2026-05-02', dayCount: 'ACT_360' })
+  ;[quick(true), statement, daily].forEach((plan) => {
+    assert.strictEqual(plan.valid, true)
+    const delta = toCents(plan.oldRemainingInterest) - toCents(plan.newRemainingInterest)
+    assert.strictEqual(delta, -89)
+    assert.strictEqual(toCents(plan.interestSaved), delta)
+    assert.strictEqual(toCents(plan.netSaved), delta - 10)
+  })
+  assert.strictEqual(statement.futureInterestSaved, -0.89)
+  assert.strictEqual(statement.netFutureInterestSaved, -0.99)
+  assert.strictEqual(quick(false).interestSaved, 0)
+})()
+
+;(function () {
+  const reliable = (...args) => loan.isReliableBalloonSchedule(loan.calcBalloonLoan(...args))
+  assert.strictEqual(reliable(100000, 150, 120, 50000), false)
+  assert.strictEqual(reliable(100000, 120, 120, 50000), false)
+  assert.strictEqual(reliable(1000000, 150, 120, 999950), false)
+  assert.strictEqual(reliable(200000, 13.14, 36, 80000), true)
+  assert.strictEqual(reliable(10000, 15.24, 120, 3000), true)
+  assert.strictEqual(reliable(10000, 24, 84, 4000), true)
+  assert.strictEqual(reliable(100000, 13.14, 36, 0.01), true)
+  assert.strictEqual(reliable(100000, 0, 120, 99999.99), true)
+  assert.strictEqual(reliable(100000, 0, 120, 100000), true)
+  assert.strictEqual(reliable(100000, 150, 120, 100000), true)
+  assert.strictEqual(reliable(100000, 12, 1, 30000), true)
+  assert.strictEqual(reliable(100000, 12, 1, 100000), true)
+  assert.strictEqual(reliable(100000, 0, 12, 0), true)
+  ;[
+    [5100, 3.1, 1530, 3583.18],
+    [5100, 3.1, 5100, 13.18],
+    [5100, 3.1, 0, 5113.18],
+    [5100, 0, 5100, 0],
+    [1000000000, 0.00000006, 1000000000, 0.05]
+  ].forEach(([principal, rate, balloon, expected]) => {
+    const plan = loan.calcBalloonLoan(principal, rate, 1, balloon)
+    assert.strictEqual(plan.monthlyPayment, expected)
+    assert.strictEqual(toCents(plan.monthlyPayment) + toCents(balloon), toCents(plan.lastPayment))
+  })
+})()
+
+;(function () {
+  const car = { vehiclePrice: 150000, purposeFunding: 100000, totalRepayment: 99000, totalPeriodicFee: 1000 }
+  ;['cash', 'deducted'].forEach((upfrontFeePayment) => {
+    const result = loan.calcCarLandedCost({ ...car, upfrontFeePayment, upfrontFee: 0 })
+    assert.strictEqual(result.valid, true)
+    assert.strictEqual(result.financingCost, 0)
+  })
+  assert.strictEqual(loan.calcCarLandedCost({ ...car, upfrontFeePayment: 'deducted', upfrontFee: 0.01 }).error, 'deductedFeeNotInContract')
+})()
+
+;(function () {
+  const daily = loan.calcExactPrepayment({
+    remainingPrincipal: 153000, remainingMonths: 240, annualRate: 2.51, prepayPrincipal: 10000,
+    lastSettledDate: '2026-05-01', prepayDate: '2026-07-02', dayCount: 'ACT_360'
+  })
+  assert.strictEqual(daily.accruedInterest, 661.39)
+  assert.strictEqual(loan.dailyInterest(153000, 2.51, 62, 360), daily.accruedInterest)
+  assert.strictEqual(loan.dailyInterest(100000, 3.65, 15, 365), 150)
+  assert.ok(Number.isNaN(loan.dailyInterest(100000, 3.65, 15, 0)))
+})()
+
+;(function () {
+  const annualRate = 0.0000001205
+  const fixed = loan.calcEqualInstallment(1000000, annualRate, 2)
+  const path = loan.calcRatePathSchedule({ principal: 1000000, annualRate, months: 2 })
+  const balloon = loan.calcBalloonLoan(1000000, annualRate, 2, 500000)
+  assert.deepStrictEqual(fixed.schedule.map(row => row.payment), [500000, 500000])
+  assert.deepStrictEqual(path.schedule, fixed.schedule)
+  assert.deepStrictEqual(balloon.schedule.map(row => row.payment), [250000, 750000])
+  assert.strictEqual(loan.calcAffordableLoan(500000, annualRate, 2).principal, 999999.99)
+})()
+
 // 等额本息按分入账时，末期会吸收累计舍入；不能把正常小额长贷误判为计划失真。
 ;(function () {
   const smallLongTerm = loan.calcEqualInstallment(10000, 4.9, 360)
@@ -939,9 +1019,8 @@ for (let k = 0; k < 2000000; k += 7) {
   }
   const started = process.cpuUsage()
   const huge = loan.calcAffordableLoan(399999999999, 3.1, 360, 'equalInstallment')
-  const hugeMonthlyRate = 3.1 / 1200
   assert.ok(cpuMs(started) < 1000, '12 位月供预算用时 ' + cpuMs(started) + 'ms')
-  closeTo(huge.principal, 399999999999 * (1 - Math.pow(1 + hugeMonthlyRate, -360)) / hugeMonthlyRate, 1)
+  assert.strictEqual(huge.principal, Number(annuityPrincipalCents(39999999999900n, 3.1, 360)) / 100)
   ;[[20000000, 0.000001, 60, 'equalInstallment'], [453600097.21, 0.001469, 240, 'equalInstallment'],
     [35011846.38, 0.000687, 600, 'equalInstallment'], [3082.32, 0.000199, 600, 'equalPrincipal'],
     [20000000, 0.000001, 60, 'equalPrincipal']].forEach(([budget, rate, n, method]) => {
@@ -1425,9 +1504,21 @@ function exactEqualPrincipalInterest(principalCents, months, rateTimes100) {
   assert.ok(checked >= 10000, `checked ${checked}`)
 })()
 
+function annuityRatio(annualRatePercent, months) {
+  const rate = BigInt(Math.round(annualRatePercent * 1000000))
+  const scale = 1200000000n
+  const growth = (scale + rate) ** BigInt(months)
+  return [rate * growth, scale * (growth - scale ** BigInt(months))]
+}
+
 function annuityPaymentCents(balanceCents, annualRatePercent, months) {
-  const r = annualRatePercent / 1200
-  return BigInt(Math.round(Number(balanceCents) * r / (1 - Math.pow(1 + r, -months))))
+  const [top, bottom] = annuityRatio(annualRatePercent, months)
+  return halfUpDiv(balanceCents * top, bottom)
+}
+
+function annuityPrincipalCents(paymentCents, annualRatePercent, months) {
+  const [top, bottom] = annuityRatio(annualRatePercent, months)
+  return paymentCents * bottom / top
 }
 
 function exactFixedPaymentRows(balanceCents, rateTimes10000, paymentCents, maxMonths) {
@@ -2067,10 +2158,14 @@ function bisectMonthlyRate(principal, cashflows) {
     const principalCents = toCents(loan.calcAffordableLoan(budget, rate, n, 'equalInstallment').principal)
     const engineMaxRowCents = (cents) =>
       Math.max(...loan.calcEqualInstallment(cents / 100, rate, n).schedule.map((row) => toCents(row.payment)))
+    const ceiling = annuityPrincipalCents(BigInt(budgetCents), rate, n)
+    let expected = ceiling
+    while (exactMaxRowCents(expected, rate, rateTimes1000000, n) > BigInt(budgetCents)) expected -= 1n
+    assert.strictEqual(BigInt(principalCents), expected, label)
     assert.ok(engineMaxRowCents(principalCents) <= budgetCents, label)
-    assert.ok(engineMaxRowCents(principalCents + 1) > budgetCents, label)
-    assert.ok(exactMaxRowCents(BigInt(principalCents), rate, rateTimes1000000, n) <= BigInt(budgetCents), label)
-    assert.ok(exactMaxRowCents(BigInt(principalCents + 1), rate, rateTimes1000000, n) > BigInt(budgetCents), label)
+    const next = exactMaxRowCents(expected + 1n, rate, rateTimes1000000, n)
+    assert.strictEqual(engineMaxRowCents(principalCents + 1), Number(next), label)
+    if (expected < ceiling) assert.ok(next > BigInt(budgetCents), label)
   })
 })()
 
